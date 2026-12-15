@@ -31,6 +31,7 @@ import library
 import games as gm
 import updater
 import ui_pages
+import running
 from theme import *
 
 from kivy.config import Config
@@ -209,6 +210,15 @@ class GameCard(ctk.CTkFrame):
 
         self.set_art()
         self._bind_tree(self)
+        self.update_state()
+
+    def update_state(self):
+        if not self.winfo_exists():
+            return
+        if self.game.id in self.app.running:
+            self.sub.configure(text="\u25CF " + tr("running"), text_color=GREEN)
+        else:
+            self.sub.configure(text=self.game.subtitle, text_color=MUTED if self.game.installed else "#b0562b")
 
     def set_art(self):
         if not self.winfo_exists():
@@ -270,6 +280,13 @@ class JemperLauncher(ctk.CTk):
         self.update_bar = None
         self._overlay_stack = []
         self._filter = ""
+        self.running = {}
+        self.launching = {}
+        self.stopping = set()
+        self._cards = {}
+        self._play_btn = None
+        self._rpc_game = None
+        self._polling = False
         self._search_job = None
         self._wall_job = None
         self.steam_data = dict(SCAN_RESULTS.get("steam_games") or {})
@@ -293,6 +310,7 @@ class JemperLauncher(ctk.CTk):
 
         self.after(80, lambda: fix_taskbar_presence(self))
         self.after(600, self._background_startup)
+        self.after(1500, self._poll_running)
 
 
     def ui(self, fn):
@@ -575,6 +593,7 @@ class JemperLauncher(ctk.CTk):
         sf = self.library_scroll
         for w in sf.winfo_children():
             w.destroy()
+        self._cards = {}
         q = self._filter
         keep = lambda lst: [g for g in lst if not q or q in g.name.lower()]
 
@@ -594,6 +613,7 @@ class JemperLauncher(ctk.CTk):
             grid.pack(fill="x", anchor="w")
             for i, g in enumerate(lst):
                 card = GameCard(grid, self, g)
+                self._cards[g.id] = card
                 card.grid(row=i // 4, column=i % 4, padx=8, pady=8)
                 if g.kind in ("steam", "custom"):
                     self.request_art(g, ("header", "poster"), card.set_art)
@@ -631,11 +651,100 @@ class JemperLauncher(ctk.CTk):
         except Exception as e:
             self.show_overlay_message("Launch failed", f"Couldn't launch {game.name}:\n{e}")
             return
+        self.launching[game.id] = time.time()
+        self.update_play_button()
+        self.after(800, self._poll_running_now)
         if settings.get("discord_activity", False):
             rpc = discord_rpc.discord_activity
             if not rpc.connected:
                 rpc.start()
             rpc.set_playing(game.kind if game.kind in ("roblox", "minecraft") else "other", game.name)
+            self._rpc_game = game.id
+
+    def _all_games(self):
+        out = gm.launcher_games(settings.get("show_studio", False))
+        out += gm.steam_games(self.steam_data)
+        out += gm.custom_games()
+        return out
+
+    def _poll_running(self):
+        self._poll_running_now()
+        self.after(2500, self._poll_running)
+
+    def _poll_running_now(self):
+        if not running.available() or self._polling:
+            return
+        self._polling = True
+
+        def job():
+            try:
+                result = running.scan(self._all_games())
+            except Exception as e:
+                print(f"[running] scan failed: {e}")
+                result = None
+            self.ui(lambda: self._apply_running(result))
+        self.pool.submit(job)
+
+    def _apply_running(self, result):
+        self._polling = False
+        if result is None:
+            return
+        old = self.running
+        self.running = result
+        now = time.time()
+        for gid in list(self.launching):
+            if gid in result or now - self.launching[gid] > 60:
+                del self.launching[gid]
+        for gid in list(self.stopping):
+            if gid not in result:
+                self.stopping.discard(gid)
+        for gid in old:
+            if gid not in result and gid == self._rpc_game:
+                self._rpc_game = None
+                if settings.get("discord_activity", False):
+                    discord_rpc.discord_activity.set_idle()
+        if old.keys() != result.keys():
+            for gid in set(old) | set(result):
+                card = self._cards.get(gid)
+                if card is not None:
+                    card.update_state()
+        self.update_play_button()
+
+    def bind_play_button(self, game, btn):
+        self._play_btn = (game, btn)
+        self.update_play_button()
+
+    def update_play_button(self):
+        if not self._play_btn:
+            return
+        game, btn = self._play_btn
+        try:
+            if not btn.winfo_exists():
+                return
+            if game.id in self.stopping:
+                btn.configure(text=tr("closing"), state="disabled", fg_color="#4a1b17", text_color="white")
+            elif game.id in self.running:
+                btn.configure(text="\u25A0   " + tr("close_game"), state="normal", fg_color=RED,
+                              hover_color="#e04a3a", text_color="white", command=lambda: self.stop_game(game))
+            elif game.id in self.launching:
+                btn.configure(text=tr("launching"), state="disabled", fg_color="#1d5a73", text_color="white")
+            else:
+                btn.configure(text="\u25B6   " + tr("play"), state="normal", fg_color=HOLO_BLUE,
+                              hover_color="#2a9fcc", text_color="black", command=lambda: self.play(game))
+        except Exception as e:
+            print(f"[play button] {e}")
+
+    def stop_game(self, game):
+        self.stopping.add(game.id)
+        self.update_play_button()
+
+        def job():
+            try:
+                running.stop(game)
+            except Exception as e:
+                print(f"[running] stop failed: {e}")
+            self.ui(self._poll_running_now)
+        self.pool.submit(job)
 
     def open_folder(self, path):
         try:

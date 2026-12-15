@@ -87,8 +87,9 @@ def build_game_page(app, game, parent):
     ctk.CTkLabel(titles, text=game.name, font=("Sans-Serif", 26, "bold"), anchor="w").pack(anchor="w")
     color = MUTED if game.installed else "#d9822b"
     ctk.CTkLabel(titles, text=game.subtitle, text_color=color, anchor="w").pack(anchor="w")
-    ctk.CTkButton(head, text="▶   " + tr("play"), width=210, height=48, font=("Sans-Serif", 16, "bold"),
-                  fg_color=HOLO_BLUE, text_color="black", command=lambda: app.play(game)).pack(side="right")
+    play_btn = ctk.CTkButton(head, text="", width=210, height=48, font=("Sans-Serif", 16, "bold"))
+    play_btn.pack(side="right")
+    app.bind_play_button(game, play_btn)
 
     paint_art()
     app.request_art(game, ("hero", "header", "poster"), paint_art)

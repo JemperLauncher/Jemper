@@ -1,4 +1,4 @@
-# JEMPER 0.3.0-beta
+# JEMPER 0.3.1-beta
 
 Game launcher: Roblox, Minecraft, Steam and your own games.
 
@@ -16,9 +16,10 @@ Build an exe: `pip install kivy_deps.sdl2 kivy_deps.glew`, then `pyinstaller jem
 - Minecraft: "Open folder" menu (saves, mods, resourcepacks, shaderpacks, screenshots, logs, config, versions),
   custom .minecraft and launcher paths, installed versions, RAM setting (-Xmx in the launcher profile, backed up first).
 - Update check on startup against GitHub Releases, with a "Update found" banner.
+- Running games: PLAY turns into CLOSE GAME while the game is running (needs psutil); cards show "Running".
 - Discord Rich Presence (assets: `jemper`, `roblox_icon`, `minecraft_icon`).
 
-## For modders how to update
+## Releasing updates
 1. Set `GITHUB_REPO = "owner/repo"` in `config.py` (the repository must be public).
 2. Build the new version with a higher `APP_VERSION` in `config.py`.
 3. On GitHub: Releases -> Draft a new release -> tag `v0.4.0-beta` (higher than the version users run),

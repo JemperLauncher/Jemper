@@ -8,7 +8,7 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=['config', 'updater', 'steam_art', 'art_gen', 'finders', 'minecraft', 'games',
+    hiddenimports=['running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen', 'finders', 'minecraft', 'games',
                    'theme', 'ui_pages', 'discord_rpc', 'diskutils', 'library', 'settings',
                    'steam_scan', 'translations'],
     hookspath=[],
