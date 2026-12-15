@@ -18,7 +18,7 @@ Build an exe: `pip install kivy_deps.sdl2 kivy_deps.glew`, then `pyinstaller jem
 - Update check on startup against GitHub Releases, with a "Update found" banner.
 - Discord Rich Presence (assets: `jemper`, `roblox_icon`, `minecraft_icon`).
 
-## Releasing updates
+## For modders how to update
 1. Set `GITHUB_REPO = "owner/repo"` in `config.py` (the repository must be public).
 2. Build the new version with a higher `APP_VERSION` in `config.py`.
 3. On GitHub: Releases -> Draft a new release -> tag `v0.4.0-beta` (higher than the version users run),
