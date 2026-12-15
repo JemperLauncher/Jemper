@@ -3,7 +3,7 @@ import sys
 
 APP_NAME = "Jemper"
 APP_VERSION = "0.3.0-beta"
-GITHUB_REPO = ""
+GITHUB_REPO = "JemperLauncher/Jemper"
 
 
 def resource_path(name: str) -> str:
