@@ -46,14 +46,19 @@ def launcher_games(show_studio=False):
     return out
 
 
-def steam_games(games_dict):
+def steam_games(games_dict, sort="name"):
     out = []
     for appid, info in games_dict.items():
         size = fmt_size(info.get("size", 0))
         out.append(Game(f"steam:{appid}", "steam", info.get("name") or f"App {appid}",
                         "Steam" + (f" · {size}" if size else ""), True, appid=str(appid),
                         path=info.get("install_dir") or info.get("exe") or "", extra=info))
-    out.sort(key=lambda g: g.name.lower())
+    if sort == "recent":
+        out.sort(key=lambda g: -g.extra.get("last_updated", 0))
+    elif sort == "size":
+        out.sort(key=lambda g: -g.extra.get("size", 0))
+    else:
+        out.sort(key=lambda g: g.name.lower())
     return out
 
 

@@ -5,6 +5,8 @@ import customtkinter as ctk
 from tkinter import filedialog
 
 import art_gen
+import customart
+import steam_art
 import finders
 import games as gm
 import minecraft
@@ -20,14 +22,14 @@ def _btn(parent, text, cmd, primary=False, danger=False, width=190, state="norma
     elif danger:
         kw.update(fg_color="transparent", border_width=1, border_color="#7a2a24", hover_color="#3a1512")
     else:
-        kw.update(fg_color="#16181c", hover_color="#22262c", border_width=1, border_color="#2a2d33")
+        kw.update(fg_color=ELEVATED, hover_color=ELEVATED_HOVER, border_width=1, border_color=BORDER, text_color="white")
     return ctk.CTkButton(parent, text=text, **kw)
 
 
 def _panel(page, title):
-    ctk.CTkLabel(page, text=title, text_color=MUTED, font=("Sans-Serif", 12, "bold")).pack(
-        anchor="w", padx=28, pady=(18, 4))
-    p = ctk.CTkFrame(page, fg_color=PANEL_LIGHT, corner_radius=10, border_width=1, border_color=BORDER)
+    ctk.CTkLabel(page, text=title, text_color=HOLO_BLUE, font=("Sans-Serif", 11, "bold")).pack(
+        anchor="w", padx=28, pady=(20, 6))
+    p = ctk.CTkFrame(page, fg_color=PANEL_LIGHT, corner_radius=RADIUS, border_width=1, border_color=BORDER)
     p.pack(fill="x", padx=24)
     return p
 
@@ -69,15 +71,15 @@ def build_game_page(app, game, parent):
     head = ctk.CTkFrame(page, fg_color="transparent")
     icon = ctk.CTkLabel(head, text="", width=72, height=72)
     ctk.CTkButton(page, text=tr("back"), width=90, height=30, fg_color="#000000", hover_color="#1a1a1a",
-                  border_width=1, border_color="#333333", command=app.show_home).place(in_=hero, x=14, y=14)
+                  border_width=1, border_color="#333333", command=app.go_back).place(in_=hero, x=14, y=14)
 
     def paint_art():
         if not hero.winfo_exists():
             return
-        src = app._steam_pil(game, "hero") or app._steam_pil(game, "header")
+        src = app._custom_pil(game, "banner") or app._steam_pil(game, "hero") or app._steam_pil(game, "header")
         w2, h2 = HERO_W * 2, HERO_H * 2
         base = art_gen.cover(src, w2, h2) if src else art_gen.placeholder(game.kind, game.name, w2, h2)
-        hero.configure(image=app._ctk_image(art_gen.fade_bottom(base, start=0.4), (HERO_W, HERO_H)))
+        hero.configure(image=app._ctk_image(art_gen.fade_bottom(base, bg=BG_RGB, start=0.3, end=0.95), (HERO_W, HERO_H)))
         icon.configure(image=app.icon_ctk(game, 72))
 
     head.pack(fill="x", padx=28, pady=(0, 0))
@@ -87,7 +89,10 @@ def build_game_page(app, game, parent):
     ctk.CTkLabel(titles, text=game.name, font=("Sans-Serif", 26, "bold"), anchor="w").pack(anchor="w")
     color = MUTED if game.installed else "#d9822b"
     ctk.CTkLabel(titles, text=game.subtitle, text_color=color, anchor="w").pack(anchor="w")
-    play_btn = ctk.CTkButton(head, text="", width=210, height=48, font=("Sans-Serif", 16, "bold"))
+    fav_on = game.id in (settings.get("favorites", []) or [])
+    _btn(titles, ("\u2605 " + tr("favorite")) if fav_on else ("\u2606 " + tr("add_fav")),
+         lambda: app.toggle_favorite(game), width=170).pack(anchor="w", pady=(6, 0))
+    play_btn = ctk.CTkButton(head, text="", width=220, height=50, corner_radius=14, font=("Sans-Serif", 16, "bold"))
     play_btn.pack(side="right")
     app.bind_play_button(game, play_btn)
 
@@ -96,6 +101,7 @@ def build_game_page(app, game, parent):
 
     {"steam": _steam_page, "roblox": _roblox_page, "studio": _roblox_page,
      "minecraft": _minecraft_page, "custom": _custom_page}[game.kind](app, game, page)
+    _appearance(app, game, page)
     ctk.CTkLabel(page, text="", height=20).pack()
 
 
@@ -283,3 +289,38 @@ def _custom_page(app, game, page):
         (tr("edit"), lambda: app.open_add_game_dialog(e), {}),
         (tr("remove"), lambda: app.remove_custom(game), {"danger": True}),
     ])
+
+
+IMG_TYPES = [("Images", "*.png *.jpg *.jpeg *.bmp *.gif *.webp"), ("All files", "*.*")]
+
+
+def _choose(app, game, kind):
+    path = filedialog.askopenfilename(title=tr("choose_image"), filetypes=IMG_TYPES)
+    if not path:
+        return
+    try:
+        customart.set_image(game, kind, path)
+    except Exception as e:
+        app.show_overlay_message("Couldn't use this image", str(e))
+        return
+    app.show_game(game)
+
+
+def _reset(app, game, kind):
+    customart.clear(game.id, kind)
+    app.show_game(game)
+
+
+def _appearance(app, game, page):
+    p = _panel(page, tr("appearance"))
+    for kind in ("banner", "logo"):
+        custom = customart.has(game.id, kind)
+        steam = (not custom) and game.appid and any(steam_art.cached(game.appid, k) for k in customart.STEAM_KINDS[kind])
+        status = tr("custom_image") if custom else (tr("steam_image") if steam else tr("default_image"))
+        r = _row(p)
+        ctk.CTkLabel(r, text=tr(kind), width=90, anchor="w").pack(side="left")
+        ctk.CTkLabel(r, text=status, width=140, anchor="w", text_color=HOLO_BLUE if custom else MUTED).pack(side="left")
+        _btn(r, tr("choose_image"), lambda k=kind: _choose(app, game, k), width=160).pack(side="left", padx=4)
+        _btn(r, tr("reset"), lambda k=kind: _reset(app, game, k), width=90,
+             state="normal" if custom else "disabled").pack(side="left", padx=4)
+    ctk.CTkLabel(p, text=tr("appearance_hint"), text_color="#666666").pack(anchor="w", padx=14, pady=(0, 10))

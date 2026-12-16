@@ -32,6 +32,10 @@ import games as gm
 import updater
 import ui_pages
 import running
+import subprocess
+import ui_settings
+import json
+import customart
 from theme import *
 
 from kivy.config import Config
@@ -55,6 +59,35 @@ IS_WINDOWS = platform.system() == "Windows"
 APP_VERSION = config.APP_VERSION
 
 ctk.set_appearance_mode("dark")
+
+
+def apply_theme():
+    try:
+        base = os.path.join(os.path.dirname(ctk.__file__), "assets", "themes", "blue.json")
+        with open(base, encoding="utf-8") as f:
+            t = json.load(f)
+        acc, hov = [HOLO_BLUE, HOLO_BLUE], [ACCENT_HOVER, ACCENT_HOVER]
+        t["CTkButton"].update(fg_color=acc, hover_color=hov, corner_radius=max(6, RADIUS - 4))
+        t["CTkSegmentedButton"].update(selected_color=acc, selected_hover_color=hov, fg_color=[ELEVATED] * 2,
+                                      unselected_color=[ELEVATED] * 2, unselected_hover_color=[ELEVATED_HOVER] * 2)
+        t["CTkEntry"].update(fg_color=[PANEL_DARK] * 2, border_color=["#2a3040"] * 2, corner_radius=10)
+        t["CTkOptionMenu"].update(fg_color=["#1a1f2b"] * 2, button_color=["#232a38"] * 2,
+                                  button_hover_color=["#2d3647"] * 2, corner_radius=10)
+        t["CTkComboBox"].update(fg_color=[PANEL_DARK] * 2, border_color=["#2a3040"] * 2,
+                                button_color=["#232a38"] * 2, button_hover_color=["#2d3647"] * 2, corner_radius=10)
+        t["CTkSwitch"].update(progress_color=acc, button_color=["#e8ecf5"] * 2,
+                              button_hover_color=["#ffffff"] * 2, fg_color=["#2a3040"] * 2)
+        t["CTkSlider"].update(progress_color=acc, button_color=acc, button_hover_color=hov, fg_color=["#2a3040"] * 2)
+        t["CTkScrollbar"].update(button_color=["#2a3040"] * 2, button_hover_color=["#3a4256"] * 2)
+        path = os.path.join(settings.APP_DIR, "theme.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(t, f)
+        ctk.set_default_color_theme(path)
+    except Exception as e:
+        print(f"[theme] {e}")
+
+
+apply_theme()
 
 SCAN_RESULTS = {"steam_path": None, "steam_games": {}}
 SPLASH_MAX_SCAN_SECONDS = 12
@@ -188,8 +221,8 @@ class SplashApp(App):
 class GameCard(ctk.CTkFrame):
 
     def __init__(self, master, app, game):
-        super().__init__(master, width=CARD_W, height=CARD_BANNER_H + 62, fg_color=PANEL_DARK,
-                         border_width=1, border_color=BORDER, corner_radius=12)
+        super().__init__(master, width=CARD_W, height=CARD_BANNER_H + 64, fg_color=PANEL_DARK,
+                         border_width=1, border_color=BORDER, corner_radius=RADIUS)
         self.app, self.game = app, game
         self.pack_propagate(False)
         self.grid_propagate(False)
@@ -198,14 +231,17 @@ class GameCard(ctk.CTkFrame):
         self.banner.pack(padx=1, pady=(1, 0))
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=(8, 0))
-        self.icon = ctk.CTkLabel(row, text="", width=34, height=34)
-        self.icon.pack(side="left")
+        self.icon = None
+        if CARD_W >= 200:
+            self.icon = ctk.CTkLabel(row, text="", width=34, height=34)
+            self.icon.pack(side="left", padx=(0, 8))
         col = ctk.CTkFrame(row, fg_color="transparent")
-        col.pack(side="left", padx=(8, 0))
-        name = game.name if len(game.name) <= 24 else game.name[:23] + "…"
+        col.pack(side="left")
+        limit = max(12, CARD_W // 10 - (4 if self.icon else 0))
+        name = ("\u2605 " if game.id in (settings.get("favorites", []) or []) else "") + game.name
+        name = name if len(name) <= limit else name[:limit - 1] + "\u2026"
         ctk.CTkLabel(col, text=name, font=("Sans-Serif", 13, "bold"), anchor="w").pack(anchor="w")
-        color = MUTED if game.installed else "#b0562b"
-        self.sub = ctk.CTkLabel(col, text=game.subtitle, text_color=color, font=("Sans-Serif", 11), anchor="w")
+        self.sub = ctk.CTkLabel(col, text=game.subtitle, font=("Sans-Serif", 11), anchor="w")
         self.sub.pack(anchor="w")
 
         self.set_art()
@@ -224,10 +260,10 @@ class GameCard(ctk.CTkFrame):
         if not self.winfo_exists():
             return
         try:
-            b = self.app.art_ctk(self.game, "header", CARD_W - 2, CARD_BANNER_H)
-            i = self.app.icon_ctk(self.game, 34)
-            self.banner.configure(image=b)
-            self.icon.configure(image=i)
+            self.banner.configure(image=self.app.art_ctk(self.game, "header", CARD_W - 2, CARD_BANNER_H,
+                                                         round_top=max(4, RADIUS - 1)))
+            if self.icon is not None:
+                self.icon.configure(image=self.app.icon_ctk(self.game, 34))
         except Exception as e:
             print(f"[card] art failed: {e}")
 
@@ -276,7 +312,11 @@ class JemperLauncher(ctk.CTk):
         self._ctk_cache = {}
         self.view = "home"
         self.current_game = None
-        self.settings_overlay = None
+        self._prev_view = "home"
+        self._lib_filter = "all"
+        self._settings_section = "general"
+        self.hero_label = None
+        self.nav = {}
         self.update_bar = None
         self._overlay_stack = []
         self._filter = ""
@@ -295,16 +335,24 @@ class JemperLauncher(ctk.CTk):
             if cached:
                 self.steam_data = cached.get("games", {})
 
-        self.main_container = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        self.main_container = ctk.CTkFrame(self, fg_color=BG_BLACK, corner_radius=0)
         self.main_container.pack(expand=True, fill="both")
+        self.sidebar = ctk.CTkFrame(self.main_container, width=SIDEBAR_W, fg_color=SIDEBAR, corner_radius=0)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
+        self.right = ctk.CTkFrame(self.main_container, fg_color=BG_BLACK, corner_radius=0)
+        self.right.pack(side="left", expand=True, fill="both")
 
         self.protocol("WM_DELETE_WINDOW", self.exit_app)
         self.bind("<Escape>", self._on_escape)
         self.after(60, self._poll_ui_queue)
 
         self.apply_saved_settings()
+        self._build_sidebar()
         self._build_topbar()
-        self.page_host = ctk.CTkFrame(self.main_container, fg_color=BG_BLACK, corner_radius=0)
+        self.body = ctk.CTkFrame(self.right, fg_color=BG_BLACK, corner_radius=0)
+        self.body.pack(expand=True, fill="both")
+        self.page_host = ctk.CTkFrame(self.body, fg_color=BG_BLACK, corner_radius=0)
         self.page_host.pack(expand=True, fill="both")
         self.show_home()
 
@@ -341,7 +389,8 @@ class JemperLauncher(ctk.CTk):
             self.attributes("-topmost", True)
 
     def _background_startup(self):
-        self.check_updates()
+        if settings.get("check_updates", True):
+            self.check_updates()
         if not finders.deep_scan_done() and not (finders.get("roblox") and finders.get("minecraft")):
             def job():
                 finders.detect_all(deep=True, deadline=time.time() + 30)
@@ -349,8 +398,8 @@ class JemperLauncher(ctk.CTk):
             self.pool.submit(job)
 
     def _after_scan_refresh(self):
-        if self.view == "home" and not self._overlay_stack_alive():
-            self.refresh_library()
+        if self.view in ("home", "library") and not self._overlay_stack_alive():
+            self.refresh_view()
 
 
     def _register_overlay(self, overlay):
@@ -379,10 +428,10 @@ class JemperLauncher(ctk.CTk):
 
     def _on_escape(self, _e=None):
         if not self._close_top_overlay() and self.view != "home":
-            self.show_home()
+            self.go_back() if self.view == "game" else self.show_home()
 
     def _make_overlay(self, accent=HOLO_BLUE, full=True):
-        overlay = ctk.CTkFrame(self.main_container, fg_color=PANEL_DARKER, corner_radius=0)
+        overlay = ctk.CTkFrame(self.body, fg_color=PANEL_DARKER, corner_radius=0)
         overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
         self._register_overlay(overlay)
         box = ctk.CTkFrame(overlay, fg_color=PANEL_DARK, border_width=1, border_color=accent)
@@ -449,26 +498,90 @@ class JemperLauncher(ctk.CTk):
         self.xwin, self.ywin = event.x, event.y
 
     def _build_topbar(self):
-        self.topbar = ctk.CTkFrame(self.main_container, height=45, fg_color=BG_BLACK, corner_radius=0)
+        self.topbar = ctk.CTkFrame(self.right, height=40, fg_color=BG_BLACK, corner_radius=0)
         self.topbar.pack(side="top", fill="x")
-        for w in (self.topbar,):
-            w.bind("<B1-Motion>", self.move_window)
-            w.bind("<Button-1>", self.get_pos)
-        logo_row = ctk.CTkFrame(self.topbar, fg_color="transparent")
-        logo_row.pack(side="left", padx=15)
-        logo_row.bind("<B1-Motion>", self.move_window)
-        logo_row.bind("<Button-1>", self.get_pos)
-        ctk.CTkLabel(logo_row, text="◆", text_color=HOLO_BLUE, font=("Sans-Serif", 15)).pack(side="left", padx=(0, 6))
-        lbl = ctk.CTkLabel(logo_row, text="JEMPER", font=("Sans-Serif", 16, "bold"))
-        lbl.pack(side="left")
-        ctk.CTkLabel(logo_row, text=f"  {APP_VERSION}", text_color="#3a3a3a", font=("Sans-Serif", 10)).pack(side="left")
-        ctk.CTkButton(self.topbar, text="✕", width=45, height=45, fg_color="transparent",
+        self.topbar.bind("<B1-Motion>", self.move_window)
+        self.topbar.bind("<Button-1>", self.get_pos)
+        ctk.CTkButton(self.topbar, text="\u2715", width=46, height=40, corner_radius=0, fg_color="transparent",
                       hover_color=RED, command=self.exit_app).pack(side="right")
-        ctk.CTkButton(self.topbar, text="—", width=45, height=45, fg_color="transparent",
-                      hover_color="#1a1a1a", command=self.minimize_app).pack(side="right")
-        ctk.CTkButton(self.topbar, text="⚙", width=45, height=45, fg_color="transparent",
-                      hover_color="#1a1a1a", command=self.open_settings).pack(side="right")
+        ctk.CTkButton(self.topbar, text="\u2014", width=46, height=40, corner_radius=0, fg_color="transparent",
+                      hover_color="#1a1f2b", command=self.minimize_app).pack(side="right")
 
+    def _nav_btn(self, key, glyph, text, cmd, bottom=False):
+        b = ctk.CTkButton(self.sidebar, text=f"{glyph}     {text}", anchor="w", height=42, corner_radius=RADIUS,
+                          fg_color="transparent", hover_color=ELEVATED, text_color="#c7cedd",
+                          font=("Sans-Serif", 13, "bold"), command=cmd)
+        if bottom:
+            b.pack(side="bottom", fill="x", padx=12, pady=(2, 14))
+        else:
+            b.pack(fill="x", padx=12, pady=2)
+        self.nav[key] = b
+        return b
+
+    def _build_sidebar(self):
+        self.nav = {}
+        self.sidebar.bind("<B1-Motion>", self.move_window)
+        self.sidebar.bind("<Button-1>", self.get_pos)
+        logo = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        logo.pack(fill="x", padx=16, pady=(18, 22))
+        logo.bind("<B1-Motion>", self.move_window)
+        logo.bind("<Button-1>", self.get_pos)
+        try:
+            img = ctk.CTkImage(Image.open(config.resource_path("logo.png")), size=(42, 42))
+            ctk.CTkLabel(logo, text="", image=img).pack(side="left", padx=(0, 10))
+        except Exception:
+            ctk.CTkLabel(logo, text="\u25C6", text_color=HOLO_BLUE, font=("Sans-Serif", 22)).pack(side="left", padx=(0, 8))
+        col = ctk.CTkFrame(logo, fg_color="transparent")
+        col.pack(side="left")
+        ctk.CTkLabel(col, text="JEMPER", font=("Sans-Serif", 18, "bold")).pack(anchor="w")
+        ctk.CTkLabel(col, text=APP_VERSION, text_color="#4b5366", font=("Sans-Serif", 10)).pack(anchor="w")
+        self._nav_btn("home", "\u2302", tr("nav_home"), self.show_home)
+        self._nav_btn("library", "\u25A4", tr("s_nav_library"), self.show_library)
+        self._nav_btn("settings", "\u2699", tr("nav_settings"), self.show_settings, bottom=True)
+        ctk.CTkButton(self.sidebar, text="+   " + tr("nav_add"), height=42, corner_radius=RADIUS, fg_color=HOLO_BLUE,
+                      hover_color=ACCENT_HOVER, text_color="black", font=("Sans-Serif", 13, "bold"),
+                      command=self.open_add_game_dialog).pack(side="bottom", fill="x", padx=12, pady=(2, 6))
+        self.now_frame = ctk.CTkFrame(self.sidebar, fg_color=PANEL_LIGHT, corner_radius=RADIUS,
+                                      border_width=1, border_color=BORDER)
+
+    def _rebuild_sidebar(self):
+        for w in self.sidebar.winfo_children():
+            w.destroy()
+        self._build_sidebar()
+        self._set_nav_active()
+        self._update_now_playing()
+
+    def _set_nav_active(self):
+        key = self.view if self.view in self.nav else self._prev_view
+        for k, b in self.nav.items():
+            on = k == key
+            b.configure(fg_color=tint(HOLO_BLUE, SIDEBAR, 0.16) if on else "transparent",
+                        text_color=HOLO_BLUE if on else "#c7cedd")
+
+    def _update_now_playing(self):
+        for w in self.now_frame.winfo_children():
+            w.destroy()
+        game = None
+        if self.running:
+            gid = next(iter(self.running))
+            game = next((g for g in self._all_games() if g.id == gid), None)
+        if game is None:
+            self.now_frame.pack_forget()
+            return
+        ctk.CTkLabel(self.now_frame, text=tr("now_playing"), text_color=GREEN,
+                     font=("Sans-Serif", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 4))
+        row = ctk.CTkFrame(self.now_frame, fg_color="transparent")
+        row.pack(fill="x", padx=12)
+        ctk.CTkLabel(row, text="", image=self.icon_ctk(game, 30), width=30, height=30).pack(side="left")
+        name = game.name if len(game.name) <= 16 else game.name[:15] + "\u2026"
+        lbl = ctk.CTkLabel(row, text=name, font=("Sans-Serif", 12, "bold"))
+        lbl.pack(side="left", padx=8)
+        for w in (row, lbl):
+            w.bind("<Button-1>", lambda e, g=game: self.show_game(g))
+        ctk.CTkButton(self.now_frame, text="\u25A0  " + tr("close_game"), height=30, fg_color=RED,
+                      hover_color="#e04a3a", text_color="white", font=("Sans-Serif", 11, "bold"),
+                      command=lambda g=game: self.stop_game(g)).pack(fill="x", padx=12, pady=(8, 12))
+        self.now_frame.pack(side="bottom", fill="x", padx=12, pady=(0, 8))
 
     def _ctk_image(self, pil, size):
         return ctk.CTkImage(light_image=pil, dark_image=pil, size=size)
@@ -484,14 +597,29 @@ class JemperLauncher(ctk.CTk):
                     pass
         return None
 
-    def art_ctk(self, game, kind, w, h):
-        src = self._steam_pil(game, kind)
+    def _custom_pil(self, game, kind):
+        p = customart.get(game.id, kind)
+        if not p:
+            return None
+        try:
+            with Image.open(p) as im:
+                return im.convert("RGBA" if kind == "logo" else "RGB")
+        except Exception:
+            return None
+
+    def art_ctk(self, game, kind, w, h, round_top=0):
+        src = self._custom_pil(game, "banner") or self._steam_pil(game, kind)
         pil = art_gen.cover(src, w * 2, h * 2) if src else art_gen.placeholder(game.kind, game.name, w * 2, h * 2)
+        if round_top:
+            pil = art_gen.round_top(pil, round_top * 2)
         return self._ctk_image(pil, (w, h))
 
     def icon_ctk(self, game, size):
-        src = self._steam_pil(game, "poster") or self._steam_pil(game, "header")
-        if src:
+        logo = self._custom_pil(game, "logo")
+        src = self._steam_pil(game, "poster") or self._steam_pil(game, "header") or self._custom_pil(game, "banner")
+        if logo:
+            pil = art_gen.contain_icon(logo, size * 2)
+        elif src:
             pil = art_gen.square_icon(src, size * 2)
         else:
             pil = art_gen.round_corners(art_gen.placeholder(game.kind, game.name, size * 2, size * 2), size // 3)
@@ -515,7 +643,8 @@ class JemperLauncher(ctk.CTk):
             if not appid:
                 return
             got = False
-            for k in kinds:
+            todo = [k for k in kinds if not customart.blocks_steam(game.id, k)]
+            for k in todo:
                 if steam_art.cached(appid, k) is None and steam_art.fetch(appid, k):
                     got = True
             if got or entry is not None:
@@ -528,55 +657,226 @@ class JemperLauncher(ctk.CTk):
             w.destroy()
 
     def show_game(self, game):
+        if self.view in ("home", "library"):
+            self._prev_view = self.view
         self.view, self.current_game = "game", game
         self._clear_page()
+        self._set_nav_active()
         ui_pages.build_game_page(self, game, self.page_host)
 
     def refresh_view(self):
-        if self.view == "game" and self.current_game:
+        v = self.view
+        if v == "game" and self.current_game:
             self.show_game(self.current_game)
+        elif v == "library":
+            self.show_library()
+        elif v == "settings":
+            self.show_settings()
         else:
             self.show_home()
 
+    def go_back(self):
+        if self._prev_view == "library":
+            self.show_library()
+        else:
+            self.show_home()
 
-    def _band_pil(self):
-        w, h = WINDOW_W, BAND_H
+    def _featured_game(self):
+        games_ = self._all_games()
+        if not games_:
+            return None
+        by = {g.id: g for g in games_}
+        for gid in self.running:
+            if gid in by:
+                return by[gid]
+        last = [(t, gid) for gid, t in (settings.get("last_played", {}) or {}).items() if gid in by]
+        if last:
+            return by[max(last)[1]]
+        for gid in settings.get("favorites", []) or []:
+            if gid in by:
+                return by[gid]
+        return next((g for g in games_ if g.installed), games_[0])
+
+    def _hero_pil(self, game, w, h):
+        w2, h2 = w * 2, h * 2
+        base = None
         if self.wallpaper_path and os.path.exists(self.wallpaper_path):
             try:
-                img = art_gen.cover(Image.open(self.wallpaper_path), w, h)
+                img = art_gen.cover(Image.open(self.wallpaper_path), w2, h2)
                 alpha = max(0.0, min(1.0, self.wallpaper_opacity / 100))
-                img = Image.blend(Image.new("RGB", (w, h), (0, 0, 0)), img, alpha)
-                return art_gen.fade_bottom(img, start=0.45)
+                base = Image.blend(Image.new("RGB", (w2, h2), (0, 0, 0)), img, alpha)
             except Exception as e:
                 print(f"[wallpaper] render failed: {e}")
-        return art_gen.vgrad(w, h, (12, 28, 42), (0, 0, 0))
+        if base is None and game is not None:
+            src = self._custom_pil(game, "banner") or self._steam_pil(game, "hero") or self._steam_pil(game, "header")
+            base = art_gen.cover(src, w2, h2) if src else art_gen.placeholder(game.kind, game.name, w2, h2)
+        if base is None:
+            base = art_gen.vgrad(w2, h2, (18, 32, 52), BG_RGB)
+        faded = art_gen.fade_bottom(base, bg=BG_RGB, start=0.12, end=0.7)
+        return art_gen.round_corners(faded, 36)
+
+    def _paint_hero(self):
+        try:
+            if not self.hero_label.winfo_exists():
+                return
+            img = self._ctk_image(self._hero_pil(self._hero_game, HERO_W, HERO_H), (HERO_W, HERO_H))
+            self.hero_label.configure(image=img)
+        except Exception as e:
+            print(f"[hero] {e}")
+
+    def _paint_hero(self):
+        try:
+            if not self.hero_label or not self.hero_label.winfo_exists():
+                return
+            img = self._ctk_image(self._hero_pil(self._hero_game, HERO_W, HERO_H), (HERO_W, HERO_H))
+            self.hero_label.configure(image=img)
+        except Exception as e:
+            print(f"[hero] {e}")
+
+    def _sort_games(self, lst):
+        mode = settings.get("sort", "name")
+        lp = settings.get("last_played", {}) or {}
+        if mode == "recent":
+            return sorted(lst, key=lambda g: -(lp.get(g.id) or g.extra.get("last_updated", 0)))
+        if mode == "size":
+            return sorted(lst, key=lambda g: -g.extra.get("size", 0))
+        return sorted(lst, key=lambda g: g.name.lower())
+
+    def _cards_grid(self, parent, lst, cols=None):
+        cols = cols or COLUMNS
+        grid = ctk.CTkFrame(parent, fg_color="transparent")
+        grid.pack(fill="x", anchor="w")
+        for i, g in enumerate(lst):
+            card = GameCard(grid, self, g)
+            card.grid(row=i // cols, column=i % cols, padx=8, pady=8)
+            self._cards.setdefault(g.id, []).append(card)
+            if g.kind in ("steam", "custom"):
+                self.request_art(g, ("header", "poster"), card.set_art)
+        return grid
+
+    def _row_header(self, parent, title, count=None, on_all=None):
+        hdr = ctk.CTkFrame(parent, fg_color="transparent")
+        hdr.pack(fill="x", padx=10, pady=(16, 0))
+        ctk.CTkLabel(hdr, text=title, font=("Sans-Serif", 17, "bold")).pack(side="left")
+        if count is not None:
+            ctk.CTkLabel(hdr, text=str(count), text_color="#4b5366").pack(side="left", padx=8)
+        if on_all:
+            ctk.CTkButton(hdr, text=tr("s_see_all") + "  \u279C", width=110, height=28, fg_color="transparent",
+                          hover_color=ELEVATED, text_color=HOLO_BLUE, command=on_all).pack(side="right")
 
     def show_home(self):
         self.view, self.current_game = "home", None
         self._clear_page()
+        self._set_nav_active()
+        self._cards = {}
+        page = ctk.CTkScrollableFrame(self.page_host, fg_color=BG_BLACK, corner_radius=0)
+        page.pack(fill="both", expand=True, padx=(8, 0))
+        games_ = self._all_games()
+        fav = set(settings.get("favorites", []) or [])
+        lp = settings.get("last_played", {}) or {}
+
+        game = self._hero_game = self._featured_game() if settings.get("show_hero", True) else None
+        self.hero_label = None
+        if game is not None:
+            self.hero_label = ctk.CTkLabel(page, text="", width=HERO_W, height=HERO_H, fg_color=BG_BLACK)
+            self.hero_label.pack(padx=16, pady=(0, 0), anchor="w")
+            self._paint_hero()
+            info = ctk.CTkFrame(page, fg_color=BG_BLACK, corner_radius=0)
+            info.place(in_=self.hero_label, relx=0, rely=1.0, x=26, y=-14, anchor="sw")
+            self.request_art(game, ("hero", "header"), self._paint_hero)
+            seen = game.id in self.running or game.id in lp
+            ctk.CTkLabel(page, text="  " + (tr("continue_playing") if seen else tr("featured")) + "  ",
+                         font=("Sans-Serif", 10, "bold"), text_color="black", fg_color=HOLO_BLUE,
+                         corner_radius=6, height=24).place(in_=self.hero_label, x=26, y=22)
+            ctk.CTkLabel(info, text=game.name, font=("Sans-Serif", 28, "bold"), anchor="w").pack(anchor="w")
+            ctk.CTkLabel(info, text=game.subtitle, text_color=MUTED, anchor="w").pack(anchor="w")
+            actions = ctk.CTkFrame(page, fg_color=BG_BLACK, corner_radius=0)
+            actions.place(in_=self.hero_label, relx=1.0, rely=1.0, x=-26, y=-18, anchor="se")
+            ctk.CTkButton(actions, text=tr("details"), width=110, height=46, corner_radius=RADIUS, fg_color=ELEVATED,
+                          hover_color=ELEVATED_HOVER, border_width=1, border_color=BORDER, text_color="white",
+                          command=lambda: self.show_game(game)).pack(side="left", padx=(0, 10))
+            play = ctk.CTkButton(actions, text="", width=200, height=46, corner_radius=RADIUS,
+                                 font=("Sans-Serif", 15, "bold"))
+            play.pack(side="left")
+            self.bind_play_button(game, play)
+        else:
+            ctk.CTkLabel(page, text="Jemper", font=("Sans-Serif", 28, "bold")).pack(anchor="w", padx=16, pady=(20, 0))
+
+        if not games_:
+            ctk.CTkLabel(page, text=tr("welcome"), text_color=MUTED).pack(anchor="w", padx=16, pady=10)
+            return
+        recent = sorted([g for g in games_ if lp.get(g.id)], key=lambda g: -lp[g.id])[:COLUMNS]
+        favs = [g for g in games_ if g.id in fav][:COLUMNS]
+        rest = [g for g in self._sort_games(games_) if g.installed][:COLUMNS * 2]
+        if recent:
+            self._row_header(page, tr("s_recent"))
+            self._cards_grid(page, recent)
+        if favs:
+            self._row_header(page, tr("favorites").title(), on_all=lambda: self.show_library("favs"))
+            self._cards_grid(page, favs)
+        self._row_header(page, tr("s_your_library"), len(games_), on_all=lambda: self.show_library("all"))
+        self._cards_grid(page, rest)
+
+    def _filter_labels(self):
+        return {"all": tr("s_all"), "favs": tr("s_favs"), "launchers": tr("s_launchers"),
+                "steam": tr("s_steamf"), "mine": tr("s_mine")}
+
+    def show_library(self, filt=None):
+        if filt:
+            self._lib_filter = filt
+        self.view, self.current_game = "library", None
+        self._clear_page()
+        self._set_nav_active()
+        self._cards = {}
         page = ctk.CTkFrame(self.page_host, fg_color=BG_BLACK, corner_radius=0)
         page.pack(fill="both", expand=True)
+        head = ctk.CTkFrame(page, fg_color="transparent")
+        head.pack(fill="x", padx=28, pady=(16, 0))
+        ctk.CTkLabel(head, text=tr("s_nav_library"), font=("Sans-Serif", 26, "bold")).pack(side="left")
+        self.lib_count = ctk.CTkLabel(head, text="", text_color=MUTED)
+        self.lib_count.pack(side="left", padx=12)
+        ctk.CTkButton(head, text="\u27F3  " + tr("nav_rescan"), width=120, height=34, fg_color=ELEVATED,
+                      hover_color=ELEVATED_HOVER, border_width=1, border_color=BORDER, text_color="white",
+                      command=self.rescan_steam).pack(side="right")
 
-        self._band_img = self._ctk_image(self._band_pil(), (WINDOW_W, BAND_H))
-        self.band_label = ctk.CTkLabel(page, text="", image=self._band_img, height=BAND_H, fg_color=BG_BLACK)
-        self.band_label.pack(fill="x")
-
-        strip = ctk.CTkFrame(page, height=48, fg_color=PANEL_DARKER, corner_radius=10,
-                             border_width=1, border_color=BORDER)
-        strip.place(relx=0.5, y=BAND_H - 40, anchor="n", relwidth=0.96)
-        ctk.CTkLabel(strip, text=tr("your_games"), font=("Sans-Serif", 16, "bold")).pack(side="left", padx=(16, 10))
-        self.library_search = ctk.CTkEntry(strip, placeholder_text=tr("search"), width=240, border_color=BORDER)
-        self.library_search.pack(side="left", padx=6, pady=8)
+        tools = ctk.CTkFrame(page, fg_color="transparent")
+        tools.pack(fill="x", padx=28, pady=(12, 4))
+        labels = self._filter_labels()
+        seg = ctk.CTkSegmentedButton(tools, values=list(labels.values()), height=34,
+                                     command=lambda v: self._on_filter(v, labels))
+        seg.set(labels.get(self._lib_filter, labels["all"]))
+        seg.pack(side="left")
+        sort_labels = {"name": tr("sort_name"), "recent": tr("sort_recent"), "size": tr("sort_size")}
+        sort_menu = ctk.CTkOptionMenu(tools, values=list(sort_labels.values()), width=190, height=34,
+                                      command=lambda v: self._on_sort(v, sort_labels))
+        sort_menu.set(sort_labels.get(settings.get("sort", "name"), sort_labels["name"]))
+        sort_menu.pack(side="right")
+        self.library_search = ctk.CTkEntry(tools, placeholder_text=tr("search"), width=230, height=34, corner_radius=17)
+        self.library_search.pack(side="right", padx=10)
         if self._filter:
             self.library_search.insert(0, self._filter)
         self.library_search.bind("<KeyRelease>", self._on_search)
-        ctk.CTkButton(strip, text=tr("add_game"), width=130, command=self.open_add_game_dialog).pack(side="right", padx=(4, 10))
-        ctk.CTkButton(strip, text=tr("rescan"), width=110, fg_color="transparent", border_width=1,
-                      border_color="#333333", command=self.rescan_steam).pack(side="right", padx=4)
 
         self.library_scroll = ctk.CTkScrollableFrame(page, fg_color=BG_BLACK, corner_radius=0)
-        self.library_scroll.pack(fill="both", expand=True, padx=14, pady=(28, 8))
+        self.library_scroll.pack(fill="both", expand=True, padx=(20, 8), pady=(4, 8))
         self.refresh_library()
+
+    def _on_filter(self, label, labels):
+        self._lib_filter = next(k for k, v in labels.items() if v == label)
+        self.refresh_library()
+
+    def _on_sort(self, label, labels):
+        settings.set("sort", next(k for k, v in labels.items() if v == label))
+        self.refresh_library()
+
+    def toggle_favorite(self, game):
+        favs = list(settings.get("favorites", []) or [])
+        if game.id in favs:
+            favs.remove(game.id)
+        else:
+            favs.append(game.id)
+        settings.set("favorites", favs)
+        self.show_game(game)
 
     def _on_search(self, _e=None):
         if self._search_job:
@@ -588,43 +888,28 @@ class JemperLauncher(ctk.CTk):
         self.refresh_library()
 
     def refresh_library(self):
-        if self.view != "home":
+        if self.view != "library":
             return
         sf = self.library_scroll
         for w in sf.winfo_children():
             w.destroy()
         self._cards = {}
+        games_ = self._all_games()
+        if settings.get("hide_missing_launchers", False):
+            games_ = [g for g in games_ if g.installed or g.kind not in ("roblox", "studio", "minecraft")]
+        fav = set(settings.get("favorites", []) or [])
+        f = self._lib_filter
+        keep = {"all": lambda g: True, "favs": lambda g: g.id in fav,
+                "launchers": lambda g: g.kind in ("roblox", "studio", "minecraft"),
+                "steam": lambda g: g.kind == "steam", "mine": lambda g: g.kind == "custom"}.get(f, lambda g: True)
         q = self._filter
-        keep = lambda lst: [g for g in lst if not q or q in g.name.lower()]
-
-        sections = [
-            (tr("launchers"), keep(gm.launcher_games(settings.get("show_studio", False))), None),
-            (tr("steam"), keep(gm.steam_games(self.steam_data)), "steam"),
-            (tr("my_games"), keep(gm.custom_games()), None),
-        ]
-        shown = 0
-        for title, lst, tag in sections:
-            if not lst:
-                continue
-            shown += len(lst)
-            ctk.CTkLabel(sf, text=title, text_color=STEAM_BLUE if tag == "steam" else MUTED,
-                         font=("Sans-Serif", 13, "bold")).pack(anchor="w", padx=8, pady=(10, 0))
-            grid = ctk.CTkFrame(sf, fg_color="transparent")
-            grid.pack(fill="x", anchor="w")
-            for i, g in enumerate(lst):
-                card = GameCard(grid, self, g)
-                self._cards[g.id] = card
-                card.grid(row=i // 4, column=i % 4, padx=8, pady=8)
-                if g.kind in ("steam", "custom"):
-                    self.request_art(g, ("header", "poster"), card.set_art)
-
-        if not self.steam_data and not q:
-            ctk.CTkLabel(sf, text=tr("no_games") if not library.load_games() else
-                         "Steam not found — set its folder in Settings → Library.",
-                         text_color="#555555").pack(anchor="w", padx=8, pady=14)
-        if q and not shown:
-            ctk.CTkLabel(sf, text=f'{tr("no_match")} "{q}".', text_color="#555555").pack(anchor="w", padx=8, pady=20)
-
+        lst = self._sort_games([g for g in games_ if keep(g) and (not q or q in g.name.lower())])
+        self.lib_count.configure(text=f"{len(lst)} {tr('s_games_count')}")
+        if not lst:
+            msg = f'{tr("no_match")} "{q}".' if q else (tr("no_games") if not games_ else "\u2014")
+            ctk.CTkLabel(sf, text=msg, text_color="#555555").pack(anchor="w", padx=8, pady=20)
+            return
+        self._cards_grid(sf, lst)
 
     def play(self, game):
         try:
@@ -652,6 +937,11 @@ class JemperLauncher(ctk.CTk):
             self.show_overlay_message("Launch failed", f"Couldn't launch {game.name}:\n{e}")
             return
         self.launching[game.id] = time.time()
+        lp = dict(settings.get("last_played", {}) or {})
+        lp[game.id] = time.time()
+        settings.set("last_played", lp)
+        if settings.get("minimize_on_launch", False):
+            self.minimize_app()
         self.update_play_button()
         self.after(800, self._poll_running_now)
         if settings.get("discord_activity", False):
@@ -704,9 +994,9 @@ class JemperLauncher(ctk.CTk):
                 if settings.get("discord_activity", False):
                     discord_rpc.discord_activity.set_idle()
         if old.keys() != result.keys():
+            self._update_now_playing()
             for gid in set(old) | set(result):
-                card = self._cards.get(gid)
-                if card is not None:
+                for card in self._cards.get(gid, []):
                     card.update_state()
         self.update_play_button()
 
@@ -730,11 +1020,18 @@ class JemperLauncher(ctk.CTk):
                 btn.configure(text=tr("launching"), state="disabled", fg_color="#1d5a73", text_color="white")
             else:
                 btn.configure(text="\u25B6   " + tr("play"), state="normal", fg_color=HOLO_BLUE,
-                              hover_color="#2a9fcc", text_color="black", command=lambda: self.play(game))
+                              hover_color=ACCENT_HOVER, text_color="black", command=lambda: self.play(game))
         except Exception as e:
             print(f"[play button] {e}")
 
     def stop_game(self, game):
+        if settings.get("confirm_close_game", False):
+            self.show_confirm_overlay(game.name, tr("close_game_q"), lambda: self._do_stop_game(game),
+                                      ok_text=tr("close_game"), accent="#d9534f")
+        else:
+            self._do_stop_game(game)
+
+    def _do_stop_game(self, game):
         self.stopping.add(game.id)
         self.update_play_button()
 
@@ -840,6 +1137,9 @@ class JemperLauncher(ctk.CTk):
             if entry:
                 library.update_game(entry.name, entry.target, name=name, target=target,
                                     kind=kind, steam_appid=appid)
+                old_id, new_id = f"custom:{entry.name}|{entry.target}", f"custom:{name}|{target}"
+                customart.rename(old_id, new_id)
+                settings.set("favorites", [new_id if x == old_id else x for x in settings.get("favorites", [])])
             else:
                 library.add_game(library.GameEntry(name=name, kind=kind, target=target, steam_appid=appid))
             overlay.destroy()
@@ -883,7 +1183,7 @@ class JemperLauncher(ctk.CTk):
 
     def show_update_banner(self, info):
         self.hide_update_bar()
-        bar = ctk.CTkFrame(self.main_container, fg_color="#0c2733", border_width=1,
+        bar = ctk.CTkFrame(self.body, fg_color="#0c2733", border_width=1,
                            border_color=HOLO_BLUE, corner_radius=0, height=42)
         bar.pack(fill="x", before=self.page_host)
         self.update_bar = bar
@@ -908,207 +1208,27 @@ class JemperLauncher(ctk.CTk):
                       command=lambda: finders.open_url(info["download_url"] or info["page_url"])).pack(side="right", padx=4)
 
 
+    def show_settings(self, section=None):
+        if section:
+            self._settings_section = section
+        self.view, self.current_game = "settings", None
+        self._clear_page()
+        self._set_nav_active()
+        ui_settings.build(self, self.page_host, self._settings_section)
+
     def open_settings(self):
-        if self.settings_overlay is not None:
-            try:
-                if self.settings_overlay.winfo_exists():
-                    return
-            except Exception:
-                pass
-        self.settings_overlay = ctk.CTkFrame(self.main_container, fg_color=BG_BLACK, corner_radius=0)
-        self.settings_overlay.place(relx=0, rely=0.065, relwidth=1, relheight=0.935)
-        self._register_overlay(self.settings_overlay)
+        self.show_settings()
 
-        sidebar = ctk.CTkFrame(self.settings_overlay, width=220, fg_color=PANEL_DARKER, corner_radius=0)
-        sidebar.pack(side="left", fill="y")
-        self.content_view = ctk.CTkScrollableFrame(self.settings_overlay, fg_color="transparent", corner_radius=0)
-        self.content_view.pack(side="right", expand=True, fill="both", padx=20, pady=20)
+    def ask_restart(self):
+        self.show_confirm_overlay(tr("s_restart_title"), tr("s_restart_q"), self.restart_app,
+                                  ok_text=tr("s_restart_now"), cancel_text=tr("s_later"))
 
-        def tab_btn(txt, cmd):
-            ctk.CTkButton(sidebar, text=txt, fg_color="transparent", hover_color="#111111",
-                          anchor="w", command=cmd).pack(fill="x", pady=2, padx=10)
-
-        tab_btn(tr("tab_main"), self.tab_main)
-        tab_btn(tr("tab_library"), self.tab_library)
-        tab_btn(tr("tab_about"), self.tab_about)
-        ctk.CTkButton(sidebar, text=tr("close"), fg_color=HOLO_BLUE, text_color="black",
-                      command=self.close_settings).pack(side="bottom", pady=20, padx=10)
-        self.tab_main()
-
-    def close_settings(self):
-        if self.settings_overlay is not None:
-            try:
-                self.settings_overlay.destroy()
-            except Exception:
-                pass
-        self.settings_overlay = None
-        self.refresh_view()
-
-    def _reopen_settings(self, tab):
-        self.settings_overlay.destroy()
-        self.settings_overlay = None
-        self.open_settings()
-        tab_fn = {"main": self.tab_main, "library": self.tab_library, "about": self.tab_about}[tab]
-        tab_fn()
-
-    def clear_view(self):
-        for w in self.content_view.winfo_children():
-            w.destroy()
-
-    def _title(self, text, color=HOLO_BLUE):
-        ctk.CTkLabel(self.content_view, text=text, font=("Sans-Serif", 20, "bold"),
-                     text_color=color).pack(anchor="w", pady=10)
-
-    def tab_main(self):
-        self.clear_view()
-        self._title(tr("main_title").upper() + " " + tr("settings").upper())
-        cv = self.content_view
-
-        row = ctk.CTkFrame(cv, fg_color="transparent")
-        row.pack(anchor="w", pady=5)
-        ctk.CTkButton(row, text=tr("change_walls"), command=self.pick_wallpaper).pack(side="left")
-        ctk.CTkButton(row, text=tr("reset"), width=80, fg_color="transparent", border_width=1,
-                      border_color="#333333", command=self.reset_wallpaper).pack(side="left", padx=8)
-
-        ctk.CTkLabel(cv, text=tr("wallpaper_transparency")).pack(anchor="w", pady=(15, 0))
-        slider = ctk.CTkSlider(cv, from_=0, to=100, command=self.on_wallpaper_slide)
-        slider.set(self.wallpaper_opacity)
-        slider.pack(anchor="w", pady=5)
-
-        ctk.CTkLabel(cv, text=tr("language")).pack(anchor="w", pady=(15, 0))
-        lang_box = ctk.CTkComboBox(cv, values=list(translations.LANGUAGE_LABELS.values()), width=250,
-                                   command=self.on_language_change, state="readonly")
-        lang_box.set(translations.LANGUAGE_LABELS.get(translations.current_lang(), "English (EN)"))
-        lang_box.pack(anchor="w", pady=5)
-        ctk.CTkButton(cv, text=tr("import_lang_pkg"), command=self.pick_pak_file).pack(anchor="w", pady=5)
-
-        ctk.CTkLabel(cv, text="Discord", text_color=HOLO_BLUE, font=("Sans-Serif", 14, "bold")).pack(anchor="w", pady=(20, 0))
-        self.discord_status = ctk.CTkLabel(cv, text="", text_color=MUTED, wraplength=520, justify="left")
-        discord_sw = ctk.CTkSwitch(cv, text=tr("enable_discord"), command=lambda: self.on_discord_toggle(discord_sw))
-        if settings.get("discord_activity", False):
-            discord_sw.select()
-        discord_sw.pack(anchor="w", pady=8)
-        idrow = ctk.CTkFrame(cv, fg_color="transparent")
-        idrow.pack(anchor="w")
-        id_entry = ctk.CTkEntry(idrow, width=260, placeholder_text=tr("discord_id"))
-        id_entry.pack(side="left")
-        if settings.get("discord_client_id", ""):
-            id_entry.insert(0, settings.get("discord_client_id", ""))
-
-        def save_id():
-            settings.set("discord_client_id", id_entry.get().strip())
-            if settings.get("discord_activity", False):
-                discord_rpc.discord_activity.stop()
-                discord_rpc.discord_activity.start()
-            self._discord_status_later()
-        ctk.CTkButton(idrow, text=tr("save"), width=80, command=save_id).pack(side="left", padx=8)
-        self.discord_status.pack(anchor="w", pady=4)
-        self._discord_status_later(0)
-
-        ctk.CTkLabel(cv, text="Jemper", text_color=HOLO_BLUE, font=("Sans-Serif", 14, "bold")).pack(anchor="w", pady=(20, 0))
-        top_sw = ctk.CTkSwitch(cv, text=tr("always_on_top"), command=lambda: self.on_topmost_toggle(top_sw))
-        if settings.get("always_on_top", False):
-            top_sw.select()
-        top_sw.pack(anchor="w", pady=8)
-        studio_sw = ctk.CTkSwitch(cv, text=tr("show_studio"), command=lambda: self.on_studio_toggle(studio_sw))
-        if settings.get("show_studio", False):
-            studio_sw.select()
-        studio_sw.pack(anchor="w", pady=8)
-        ctk.CTkButton(cv, text=tr("open_data"), fg_color="transparent", border_width=1, border_color="#333333",
-                      command=lambda: self.open_folder(settings.APP_DIR)).pack(anchor="w", pady=(15, 5))
-
-    def _discord_status_later(self, delay=1500):
-        def upd():
-            if not self.discord_status.winfo_exists():
-                return
-            rpc = discord_rpc.discord_activity
-            if not settings.get("discord_activity", False):
-                text = "Off"
-            elif rpc.connected:
-                text = "Connected ✓"
-            elif rpc.last_error:
-                text = rpc.last_error
-            else:
-                text = "Connecting..."
-            self.discord_status.configure(text=text)
-        self.after(delay, upd)
-
-    def tab_library(self):
-        self.clear_view()
-        self._title(tr("tab_library").upper())
-        cv = self.content_view
-
-        ctk.CTkLabel(cv, text=tr("steam_path")).pack(anchor="w")
-        found = steam_scan.find_steam_path(deep=False)
-        ctk.CTkLabel(cv, text=found or "Steam not found", text_color=MUTED, wraplength=560,
-                     justify="left").pack(anchor="w", pady=4)
-        row = ctk.CTkFrame(cv, fg_color="transparent")
-        row.pack(anchor="w", pady=4)
-
-        def browse_steam():
-            p = filedialog.askdirectory(title="Select Steam folder (the one with steamapps)")
-            if not p:
-                return
-            if not os.path.isdir(os.path.join(p, "steamapps")):
-                self.show_overlay_message("Not a Steam folder", "This folder has no 'steamapps' inside.")
-                return
-            settings.set("steam_path", os.path.normpath(p))
-            self.rescan_steam()
-        ctk.CTkButton(row, text=tr("browse"), width=110, command=browse_steam).pack(side="left")
-        ctk.CTkButton(row, text=tr("reset"), width=80, fg_color="transparent", border_width=1, border_color="#333333",
-                      command=lambda: (settings.set("steam_path", ""), self.tab_library())).pack(side="left", padx=8)
-
-        ctk.CTkButton(cv, text=tr("rescan_steam"), command=self.rescan_steam).pack(anchor="w", pady=(18, 5))
-        ctk.CTkButton(cv, text=tr("scan_drives"), command=self.deep_scan).pack(anchor="w", pady=5)
-        ctk.CTkLabel(cv, text="Looks for Roblox, Minecraft, Bloxstrap and Steam on every local drive "
-                              "(time-limited, never hangs).", text_color="#666666", wraplength=520,
-                     justify="left").pack(anchor="w")
-
-        size_mb = steam_art.cache_size_bytes() / 1024 / 1024
-        ctk.CTkLabel(cv, text=f"Image cache: {size_mb:.1f} MB", text_color=MUTED).pack(anchor="w", pady=(24, 4))
-
-        def clear():
-            steam_art.clear_cache()
-            self._ctk_cache.clear()
-            self.tab_library()
-        ctk.CTkButton(cv, text=tr("clear_art"), fg_color="transparent", border_width=1, border_color="#333333",
-                      command=clear).pack(anchor="w")
-
-    def tab_about(self):
-        self.clear_view()
-        self._title(tr("tab_about").upper())
-        cv = self.content_view
-        ctk.CTkLabel(cv, text=f"Jemper {APP_VERSION}", font=("Sans-Serif", 16, "bold")).pack(anchor="w")
-
-        ctk.CTkLabel(cv, text=tr("github_repo")).pack(anchor="w", pady=(18, 0))
-        row = ctk.CTkFrame(cv, fg_color="transparent")
-        row.pack(anchor="w", pady=4)
-        repo_entry = ctk.CTkEntry(row, width=260, placeholder_text="owner/repo")
-        repo_entry.pack(side="left")
-        if updater.repo():
-            repo_entry.insert(0, updater.repo())
-        ctk.CTkButton(row, text=tr("save"), width=80,
-                      command=lambda: settings.set("github_repo", repo_entry.get().strip())).pack(side="left", padx=8)
-
-        result = ctk.CTkLabel(cv, text="", wraplength=520, justify="left")
-
-        def on_result(info, err):
-            if not result.winfo_exists():
-                return
-            if info:
-                result.configure(text=f"{tr('update_found')}: {info['version']}", text_color=HOLO_BLUE)
-            elif err:
-                result.configure(text=f"Couldn't check: {err}", text_color="#d9534f")
-            else:
-                result.configure(text=tr("up_to_date"), text_color=GREEN)
-
-        def do_check():
-            settings.set("github_repo", repo_entry.get().strip())
-            result.configure(text="...", text_color=MUTED)
-            self.check_updates(manual=True, on_result=on_result)
-        ctk.CTkButton(cv, text=tr("check_updates"), command=do_check).pack(anchor="w", pady=(10, 4))
-        result.pack(anchor="w")
-
+    def restart_app(self):
+        args = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
+        try:
+            subprocess.Popen(args)
+        finally:
+            self.exit_app()
 
     def pick_wallpaper(self):
         path = filedialog.askopenfilename(title=tr("change_walls"),
@@ -1135,19 +1255,15 @@ class JemperLauncher(ctk.CTk):
         self._render_wallpaper()
 
     def _render_wallpaper(self):
-        if self.view != "home":
-            return
-        try:
-            self._band_img = self._ctk_image(self._band_pil(), (WINDOW_W, BAND_H))
-            self.band_label.configure(image=self._band_img)
-        except Exception as e:
-            print(f"[wallpaper] {e}")
+        if self.view == "home":
+            self._paint_hero()
 
     def on_language_change(self, label_value):
         code = next((k for k, v in translations.LANGUAGE_LABELS.items() if v == label_value), "en")
         translations.set_lang(code)
         settings.set("language", code)
-        self._reopen_settings("main")
+        self._rebuild_sidebar()
+        self.show_settings("general")
 
     def pick_pak_file(self):
         path = filedialog.askopenfilename(title=tr("import_lang_pkg"), filetypes=[(".pak files", "*.pak")])
@@ -1157,30 +1273,22 @@ class JemperLauncher(ctk.CTk):
             code = translations.load_pak(path)
             translations.set_lang(code)
             settings.set("language", code)
-            self._reopen_settings("main")
+            self._rebuild_sidebar()
+            self.show_settings("general")
         except Exception as e:
             self.show_overlay_message("Import failed", f"Couldn't load .pak file:\n{e}")
 
-    def on_discord_toggle(self, sw):
-        active = bool(sw.get())
-        settings.set("discord_activity", active)
+    def on_discord_toggle(self, active):
         if active:
             discord_rpc.discord_activity.start()
         else:
             discord_rpc.discord_activity.stop()
-        self._discord_status_later()
-
-    def on_topmost_toggle(self, sw):
-        active = bool(sw.get())
-        settings.set("always_on_top", active)
-        self.attributes("-topmost", active)
-
-    def on_studio_toggle(self, sw):
-        settings.set("show_studio", bool(sw.get()))
 
 
 if __name__ == '__main__':
     SplashApp().run()
+    ctk.set_widget_scaling(UI_SCALE)
+    ctk.set_window_scaling(UI_SCALE)
 
     app = JemperLauncher()
     app.mainloop()

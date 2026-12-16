@@ -8,6 +8,12 @@ SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
 os.makedirs(APP_DIR, exist_ok=True)
 
 DEFAULTS = {
+    "theme": "Midnight",
+    "accent_hex": "",
+    "card_size": "Medium",
+    "radius": "Rounded",
+    "ui_scale": "100%",
+    "show_hero": True,
     "language": "en",
     "wallpaper_path": "",
     "wallpaper_opacity": 50,
@@ -23,6 +29,15 @@ DEFAULTS = {
     "minecraft_dir": "",
     "steam_path": "",
     "bloxtrap_path": "",
+    "custom_art": {},
+    "last_played": {},
+    "favorites": [],
+    "sort": "name",
+    "accent": "Blue",
+    "check_updates": True,
+    "minimize_on_launch": False,
+    "confirm_close_game": False,
+    "hide_missing_launchers": False,
 }
 
 _lock = threading.RLock()

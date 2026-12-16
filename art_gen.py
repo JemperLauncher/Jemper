@@ -30,11 +30,19 @@ def square_icon(img, size, radius=None):
     return round_corners(out, radius if radius is not None else size // 6)
 
 
-def fade_bottom(img, bg=(0, 0, 0), start=0.35):
+def contain_icon(img, size):
+    img = img.convert("RGBA")
+    img.thumbnail((size, size), Image.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.paste(img, ((size - img.width) // 2, (size - img.height) // 2), img)
+    return canvas
+
+
+def fade_bottom(img, bg=(0, 0, 0), start=0.35, end=1.0):
     w, h = img.size
     mask = Image.new("L", (1, h))
     for y in range(h):
-        t = max(0.0, (y / h - start) / (1 - start))
+        t = min(1.0, max(0.0, (y / h - start) / (end - start)))
         mask.putpixel((0, y), int(255 * min(1.0, t ** 1.4)))
     mask = mask.resize((w, h))
     return Image.composite(Image.new("RGB", (w, h), bg), img.convert("RGB"), mask)
@@ -121,3 +129,11 @@ def placeholder(kind, name, w, h):
     if kind == "minecraft":
         return minecraft_art(w, h)
     return generic_art(name, w, h)
+
+
+def round_top(img, radius):
+    img = img.convert("RGBA")
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, img.size[0] - 1, img.size[1] - 1 + radius), radius, fill=255)
+    img.putalpha(mask)
+    return img

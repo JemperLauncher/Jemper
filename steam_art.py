@@ -98,6 +98,14 @@ def fetch(appid, kind):
     return dest
 
 
+def remove(appid, kind):
+    for p in (_path(appid, kind), _missing_marker(appid, kind)):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
 def _norm(s):
     return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
 

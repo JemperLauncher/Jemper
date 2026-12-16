@@ -1,14 +1,14 @@
 from PyInstaller.utils.hooks import collect_data_files
 from kivy_deps import sdl2, glew
 
-datas = collect_data_files('customtkinter') + [('iconstandart.ico', '.')]
+datas = collect_data_files('customtkinter') + [('iconstandart.ico', '.'), ('logo.png', '.')]
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=['running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen', 'finders', 'minecraft', 'games',
+    hiddenimports=['ui_settings', 'customart', 'running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen', 'finders', 'minecraft', 'games',
                    'theme', 'ui_pages', 'discord_rpc', 'diskutils', 'library', 'settings',
                    'steam_scan', 'translations'],
     hookspath=[],
