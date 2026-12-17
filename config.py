@@ -2,7 +2,7 @@ import os
 import sys
 
 APP_NAME = "Jemper"
-APP_VERSION = "0.5.0-beta"
+APP_VERSION = "0.5.1-beta"
 GITHUB_REPO = "JemperLauncher/Jemper"
 
 

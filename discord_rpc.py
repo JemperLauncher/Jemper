@@ -1,4 +1,6 @@
+import sys
 import time
+import asyncio
 import threading
 
 import settings
@@ -30,6 +32,8 @@ class DiscordActivity:
         self._start_time = None
         self._current = ("In launcher", JEMPER_LOGO_KEY, "Jemper")
         self.last_error = ""
+        self._wanted = False
+        self._loop = None
 
     @property
     def available(self) -> bool:
@@ -40,7 +44,24 @@ class DiscordActivity:
         return self._connected
 
     def start(self):
-        threading.Thread(target=self._start_blocking, daemon=True).start()
+        self._wanted = True
+        threading.Thread(target=self._retry_loop, daemon=True).start()
+
+    def _retry_loop(self):
+        while self._wanted and not self._connected:
+            self._start_blocking()
+            if self._connected:
+                return
+            for _ in range(20):
+                if not self._wanted:
+                    return
+                time.sleep(1)
+
+    @staticmethod
+    def _new_loop():
+        if sys.platform == "win32":
+            return asyncio.ProactorEventLoop()
+        return asyncio.new_event_loop()
 
     def _start_blocking(self):
         with self._lock:
@@ -53,13 +74,21 @@ class DiscordActivity:
                 self.last_error = "Discord Client ID is not set"
                 return
             try:
-                self._rpc = Presence(client_id())
+                self._loop = self._new_loop()
+                asyncio.set_event_loop(self._loop)
+                self._rpc = Presence(client_id(), loop=self._loop)
                 self._rpc.connect()
                 self._start_time = int(time.time())
                 self._connected = True
                 self.last_error = ""
             except Exception as e:
                 self._rpc = None
+                try:
+                    if self._loop is not None:
+                        self._loop.close()
+                except Exception:
+                    pass
+                self._loop = None
                 self.last_error = f"Can't connect to Discord: {e}"
                 return
         self._push(*self._current)
@@ -90,6 +119,7 @@ class DiscordActivity:
             self._connected = False
 
     def stop(self):
+        self._wanted = False
         with self._lock:
             if self._connected and self._rpc:
                 try:

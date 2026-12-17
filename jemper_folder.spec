@@ -1,16 +1,20 @@
-from PyInstaller.utils.hooks import collect_data_files
-from kivy_deps import sdl2, glew
+from PyInstaller.utils.hooks import collect_all
 
-datas = collect_data_files('customtkinter') + [('iconstandart.ico', '.'), ('logo.png', '.')]
+wv_datas, wv_bins, wv_hidden = collect_all('webview')
+
+datas = wv_datas + [('web', 'web'), ('iconstandart.ico', '.'), ('logo.png', '.')]
 
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
+    binaries=wv_bins,
     datas=datas,
-    hiddenimports=['ui_settings', 'customart', 'running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen', 'finders', 'minecraft', 'games',
-                   'theme', 'ui_pages', 'discord_rpc', 'diskutils', 'library', 'settings',
-                   'steam_scan', 'translations'],
+    hiddenimports=wv_hidden + ['backend', 'customart', 'running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen',
+                               'finders', 'minecraft', 'games', 'discord_rpc', 'diskutils', 'library', 'settings',
+                               'steam_scan', 'pypresence'],
+    hookspath=[],
+    runtime_hooks=[],
+    excludes=['kivy', 'customtkinter'],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
@@ -21,6 +25,9 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='jemper',
+    debug=False,
+    strip=False,
+    upx=False,
     console=False,
     icon=['icon.ico'],
 )
@@ -29,6 +36,5 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
-    *[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins)],
     name='jemper',
 )

@@ -95,6 +95,78 @@ def get_library_folders(steam_path):
     return libs
 
 
+def normalize_library(path):
+    if not path:
+        return None
+    path = os.path.normpath(path)
+    if os.path.basename(path).lower() == "steamapps":
+        path = os.path.dirname(path)
+    if os.path.isdir(os.path.join(path, "steamapps")):
+        return path
+    if os.path.isdir(path):
+        try:
+            for name in sorted(os.listdir(path)):
+                sub = os.path.join(path, name)
+                if os.path.isdir(os.path.join(sub, "steamapps")):
+                    return sub
+        except OSError:
+            pass
+    return None
+
+
+def extra_libraries():
+    out = []
+    for p in settings.get("steam_libraries", []) or []:
+        n = normalize_library(p)
+        if n:
+            out.append(n)
+    return out
+
+
+def add_library(path):
+    lib = normalize_library(path)
+    if not lib:
+        return None
+    cur = list(settings.get("steam_libraries", []) or [])
+    if os.path.normcase(lib) not in {os.path.normcase(x) for x in cur}:
+        cur.append(lib)
+        settings.set("steam_libraries", cur)
+    return lib
+
+
+def remove_library(path):
+    cur = [x for x in (settings.get("steam_libraries", []) or [])
+           if os.path.normcase(os.path.normpath(x)) != os.path.normcase(os.path.normpath(path))]
+    settings.set("steam_libraries", cur)
+
+
+def all_libraries(steam_path):
+    libs, seen = [], set()
+    candidates = (get_library_folders(steam_path) if steam_path else []) + extra_libraries()
+    for lib in candidates:
+        key = os.path.normcase(os.path.normpath(lib))
+        if key not in seen:
+            seen.add(key)
+            libs.append(os.path.normpath(lib))
+    return libs
+
+
+def find_libraries_on_drives(deadline=None, progress_cb=None, max_depth=4):
+    found = []
+    for drive in diskutils.list_all_drives():
+        if progress_cb:
+            progress_cb(f"Looking for Steam libraries on {drive}")
+        for root, dirs, _files in diskutils.safe_walk(drive, max_depth=max_depth, deadline=deadline):
+            if os.path.basename(root).lower() == "steamapps":
+                lib = os.path.dirname(root)
+                if lib not in found:
+                    found.append(lib)
+                dirs[:] = []
+        if deadline and time.time() > deadline:
+            break
+    return found
+
+
 def parse_acf_manifest(path):
     text = _read(path)
 
@@ -117,10 +189,10 @@ def scan(global_deadline=None, progress_cb=None, deep=True):
     steam_path = find_steam_path(global_deadline=global_deadline, progress_cb=progress_cb, deep=deep)
     games = {}
 
-    if steam_path:
-        if progress_cb:
+    if steam_path or extra_libraries():
+        if steam_path and progress_cb:
             progress_cb(f"Steam found: {steam_path}")
-        for lib in get_library_folders(steam_path):
+        for lib in all_libraries(steam_path):
             steamapps = os.path.join(lib, "steamapps")
             if not os.path.isdir(steamapps):
                 continue
