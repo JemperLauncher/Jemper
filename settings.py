@@ -23,6 +23,7 @@ DEFAULTS = {
     "show_studio": False,
     "github_repo": "",
     "skipped_update": "",
+    "release_seen": {},
     "detected": {},
     "roblox_path": "",
     "minecraft_launcher": "",

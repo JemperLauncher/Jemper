@@ -1,4 +1,4 @@
-pywebview>=5.0
+pywebview>=5.3
 pillow>=10.1.0
 pypresence>=4.3.0
 pyinstaller>=6.0.0

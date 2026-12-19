@@ -1,6 +1,6 @@
 [Setup]
 AppName=Jemper
-AppVersion=0.5.1-beta
+AppVersion=0.5.2-beta
 DefaultDirName={autopf}\Jemper
 DefaultGroupName=Jemper
 OutputBaseFilename=Jemper-Setup

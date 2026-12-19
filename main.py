@@ -9,13 +9,27 @@ from backend import Backend, API_METHODS
 IS_WINDOWS = platform.system() == "Windows"
 
 
+def log_error(name):
+    import time
+    import traceback
+    try:
+        with open(os.path.join(settings.APP_DIR, "jemper.log"), "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {name}\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
+
+
 def make_api(backend):
     class Api:
         pass
     for name in API_METHODS:
         def bind(n):
             def call(self, *args):
-                return getattr(backend, n)(*args)
+                try:
+                    return getattr(backend, n)(*args)
+                except Exception:
+                    log_error(n)
+                    return None
             call.__name__ = n
             return call
         setattr(Api, name, bind(name))

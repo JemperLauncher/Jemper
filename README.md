@@ -1,4 +1,4 @@
-# JEMPER 0.5.1-beta
+# JEMPER 0.5.2-beta
 
 Game launcher: Roblox, Minecraft, Steam and your own games.
 
@@ -29,14 +29,18 @@ Build an exe: `pip install kivy_deps.sdl2 kivy_deps.glew`, then `pyinstaller jem
 4. Users on an older version see the banner; "Download" opens the attached file (or the release page).
 
 
-## 0.5.1-beta
+## 0.5.2-beta
 
 - The whole interface is now HTML/CSS/JS (folder `web/`) shown in a native window through pywebview (needs the Microsoft WebView2 runtime, already present on Windows 10/11)
 - The Python side lives in `backend.py` and is exposed to the page as an API; the Kivy splash was replaced by a built-in loading screen
 - Several Steam library folders: add as many as you want in Settings > Library, or find them on every drive automatically
-- Liquid glass look: the window is tinted by the artwork of your current game, panels are real frosted/refracting glass (Settings > Appearance > Glass effect: Liquid, Frosted or Flat for slower PCs)
+- Liquid glass look: the window is tinted by the artwork of your current game, panels are real frosted/refracting glass (Settings > Appearance > Glass effect: Liquid, Refractive, Frosted or Flat for slower PCs)
+- Refractive mode bends the picture at panel edges like a real glass lens (Snell's-law refraction map, colour fringe along the rim and an edge highlight, the same optics as the reference project); inspired by https://github.com/millkivey/liquid-glass (MIT)
+- Refractive mode has its own full settings (edge width, bend strength, color fringe, frost, saturation, brightness, light direction, highlight, tint, button press size); buttons grow like on iOS when you hold them; dialog background blur and brightness are adjustable
 - Themes, accent color, card size, corners, interface scale, compact sidebar and animations now apply instantly, no restart
 - Discord RPC connection fix on Windows and automatic reconnect
+
+- Update check also notices a changed release: same version, but the description or files on GitHub were edited or re-uploaded (the app remembers the release it saw first and compares)
 
 Run from source: `pip install -r requirements.txt` then `python main.py`
 Build: `pyinstaller jemper.spec` (single exe) or `pyinstaller jemper_folder.spec` and Inno Setup `installer.iss`

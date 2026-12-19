@@ -24,7 +24,9 @@ import updater
 PUBLIC_KEYS = {
     "language": "en", "theme": "Midnight", "accent_hex": "#33B5E5", "card_size": "Medium",
     "radius": "Rounded", "ui_scale": "100%", "show_hero": True, "compact_sidebar": False,
-    "animations": True, "glass": "liquid", "wallpaper_opacity": 50, "discord_activity": False, "always_on_top": False,
+    "animations": True, "glass": "liquid", "modal_blur": 10, "modal_bright": 75,
+    "lens_bezel": 26, "lens_depth": 1.5, "lens_rainbow": 2.0, "lens_blur": 2.5, "lens_saturate": 155,
+    "lens_bright": 106, "lens_light": 325, "lens_shine": 90, "lens_tint": 14, "lens_press": 112, "wallpaper_opacity": 50, "discord_activity": False, "always_on_top": False,
     "show_studio": False, "check_updates": True, "minimize_on_launch": False,
     "confirm_close_game": False, "hide_missing_launchers": False, "sort": "name",
 }
@@ -92,10 +94,15 @@ class Backend:
         import webview
         if self.window is None:
             return None
-        if kind == "folder":
-            res = self.window.create_file_dialog(webview.FOLDER_DIALOG, directory=directory)
+        dialogs = getattr(webview, "FileDialog", None)
+        if dialogs is not None:
+            folder_kind, open_kind = dialogs.FOLDER, dialogs.OPEN
         else:
-            res = self.window.create_file_dialog(webview.OPEN_DIALOG, directory=directory,
+            folder_kind, open_kind = webview.FOLDER_DIALOG, webview.OPEN_DIALOG
+        if kind == "folder":
+            res = self.window.create_file_dialog(folder_kind, directory=directory)
+        else:
+            res = self.window.create_file_dialog(open_kind, directory=directory,
                                                  file_types=tuple(filters or ()))
         if not res:
             return None
@@ -646,7 +653,7 @@ class Backend:
             info, err = updater.check()
             if err:
                 print(f"[update] {err}")
-            if info and (manual or settings.get("skipped_update", "") != info["version"]):
+            if info and (manual or settings.get("skipped_update", "") != info["key"]):
                 self.update_info = info
             elif manual:
                 self.toast("You're up to date" if not err else f"Couldn't check: {err}", "ok" if not err else "error")
@@ -656,7 +663,17 @@ class Backend:
 
     def skip_update(self):
         if self.update_info:
-            settings.set("skipped_update", self.update_info["version"])
+            settings.set("skipped_update", self.update_info["key"])
+            updater.accept(self.update_info)
+        self.update_info = None
+        return True
+
+    def update_download(self):
+        info = self.update_info
+        if not info:
+            return False
+        updater.accept(info)
+        finders.open_url(info.get("download_url") or info.get("page_url"))
         self.update_info = None
         return True
 
