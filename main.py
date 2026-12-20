@@ -52,10 +52,17 @@ def main():
     backend = Backend()
     api = make_api(backend)
     web_dir = config.resource_path("web")
+    frameless = not settings.get("native_titlebar", False)
+    backend.frameless = frameless
     window = webview.create_window(
         f"{config.APP_NAME} {config.APP_VERSION}", os.path.join(web_dir, "index.html"),
-        js_api=api, width=1280, height=780, min_size=(980, 620), background_color="#0a0c10")
+        js_api=api, width=1280, height=780, min_size=(980, 620), background_color="#0a0c10",
+        frameless=frameless, easy_drag=False)
     backend.attach(window)
+    try:
+        window.events.minimized += backend.on_minimized
+    except Exception:
+        pass
     icon = config.resource_path("iconstandart.ico")
     webview.start(icon=icon if os.path.exists(icon) else None, debug="--debug" in sys.argv)
 

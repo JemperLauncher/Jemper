@@ -9,7 +9,7 @@ a = Analysis(
     pathex=[],
     binaries=wv_bins,
     datas=datas,
-    hiddenimports=wv_hidden + ['backend', 'customart', 'running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen',
+    hiddenimports=wv_hidden + ['pystray', 'pystray._win32', 'tray', 'mc_core', 'mc_net', 'mc_java', 'mc_auth', 'mc_loaders', 'mc_modrinth', 'mc_detect', 'mc_manager', 'backend', 'customart', 'running', 'psutil', 'config', 'updater', 'steam_art', 'art_gen',
                                'finders', 'minecraft', 'games', 'discord_rpc', 'diskutils', 'library', 'settings',
                                'steam_scan', 'pypresence'],
     hookspath=[],

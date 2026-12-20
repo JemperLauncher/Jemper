@@ -1,6 +1,7 @@
 const LANGS = {en: 'English', zh: '中文'};
 const STR = {
 en: {
+  sidebar_pos: 'Panel position', sidebar_pos_d: 'Move the navigation panel to any edge of the window', pos_left: 'Left', pos_top: 'Top', pos_bottom: 'Bottom', pos_right: 'Right',
   home: 'Home', library: 'Library', settings: 'Settings', add_game: 'Add game', now_playing: 'Now playing',
   close_game: 'Close game', play: 'Play', launching: 'Launching...', closing: 'Closing...', details: 'Details',
   continue_playing: 'Continue playing', recently: 'Recently played', favorites: 'Favorites', your_library: 'Your library',

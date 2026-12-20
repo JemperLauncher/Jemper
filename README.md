@@ -1,4 +1,4 @@
-# JEMPER 0.5.2-beta
+# JEMPER 0.6.0-beta
 
 Game launcher: Roblox, Minecraft, Steam and your own games.
 
@@ -29,7 +29,7 @@ Build an exe: `pip install kivy_deps.sdl2 kivy_deps.glew`, then `pyinstaller jem
 4. Users on an older version see the banner; "Download" opens the attached file (or the release page).
 
 
-## 0.5.2-beta
+## 0.6.0-beta
 
 - The whole interface is now HTML/CSS/JS (folder `web/`) shown in a native window through pywebview (needs the Microsoft WebView2 runtime, already present on Windows 10/11)
 - The Python side lives in `backend.py` and is exposed to the page as an API; the Kivy splash was replaced by a built-in loading screen

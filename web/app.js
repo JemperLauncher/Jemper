@@ -11,7 +11,7 @@ const RADII = {Sharp: 6, Rounded: 14, Pill: 22};
 const CARD_W = {Small: 170, Medium: 230, Large: 300};
 const SCALES = {'90%': 0.9, '100%': 1, '110%': 1.1, '125%': 1.25};
 const SECTIONS = [
-  ['general', 'cog', '#6aa8ff'], ['appearance', 'palette', '#b388ff'], ['behavior', 'bolt', '#ffa94d'],
+  ['general', 'cog', '#6aa8ff'], ['minecraft', 'cube', '#4cd68a'], ['appearance', 'palette', '#b388ff'], ['behavior', 'bolt', '#ffa94d'],
   ['library', 'library', '#4cd68a'], ['discord', 'chat', '#7c8cff'], ['updates', 'download', '#33b5e5'], ['about', 'info', '#9aa4b5']
 ];
 
@@ -147,6 +147,8 @@ function applyTheme() {
   r.setProperty('--scale', SCALES[s.ui_scale] || 1);
   document.body.classList.toggle('no-anim', s.animations === false);
   $('#app').classList.toggle('compact', !!s.compact_sidebar);
+  const app = $('#app');
+  ['left', 'right', 'top', 'bottom'].forEach(p => app.classList.toggle('pos-' + p, (s.sidebar_pos || 'left') === p));
   r.setProperty('--amb', (0.35 + 0.65 * ((s.wallpaper_opacity == null ? 50 : s.wallpaper_opacity) / 100)).toFixed(2));
 }
 async function setAmbient(id) {
@@ -212,8 +214,8 @@ function cardHTML(g) {
     artBox('art', g, 'card') +
     '<span class="live" data-live="' + esc(g.id) + '"' + (live ? '' : ' hidden') + '><i class="dot"></i>LIVE</span>' +
     '<button class="fav' + (g.favorite ? ' on' : '') + '" data-act="fav" data-id="' + esc(g.id) + '">' + icon(g.favorite ? 'starfill' : 'star', 16) + '</button>' +
-    '<span class="qwrap" data-qid="' + esc(g.id) + '">' + qplay(g) + '</span>' +
-    '<div class="meta">' + artBox('', g, 'icon') + '<div class="t"><b>' + esc(g.name) + '</b><small>' + esc(g.subtitle) + '</small></div></div></div>';
+    '<div class="meta">' + artBox('', g, 'icon') + '<div class="t"><b>' + esc(g.name) + '</b><small>' + esc(g.subtitle) + '</small></div>' +
+    '<span class="qwrap" data-qid="' + esc(g.id) + '">' + qplay(g) + '</span></div></div>';
 }
 function gridHTML(list) { return '<div class="grid">' + list.map(cardHTML).join('') + '</div>'; }
 
@@ -230,21 +232,28 @@ function syncState() {
   $$('[data-playwrap]').forEach(w => { const g = gameById(w.dataset.playwrap); if (g) w.innerHTML = playBtn(g, w.dataset.big === '1'); });
 }
 
+const NAVS = [['home', 'home', 'home'], ['library', 'library', 'library'], ['mc', 'cube', null], ['settings', 'settings', 'settings']];
 function renderSidebar() {
-  const run = S.running.map(gameById).filter(Boolean);
-  const g = run[0];
-  const nav = (key, ic, label) => '<button class="nav' + (S.view === key || (S.view === 'game' && S.prev === key) ? ' active' : '') + '" data-act="nav" data-view="' + key + '" title="' + esc(label) + '">' + icon(ic, 20) + '<span>' + esc(label) + '</span></button>';
-  let np = '';
-  if (g) {
-    np = '<div class="np"><div class="np-top" data-act="open" data-id="' + esc(g.id) + '">' + artBox('', g, 'icon') +
-      '<div class="np-text"><small><i class="dot"></i>' + t('now_playing') + '</small><b>' + esc(g.name) + '</b></div></div>' +
-      (S.stopping.includes(g.id) ? '' : '<button class="btn-close-game" data-act="stop" data-id="' + esc(g.id) + '">' + icon('stop', 14) + '<span class="np-text">' + t('close_game') + '</span></button>') + '</div>';
+  const sb = $('#sidebar');
+  if (!sb.dataset.built) {
+    sb.dataset.built = '1';
+    sb.innerHTML = '<div class="brand"><img src="logo.png" alt=""><div><b>JEMPER</b><small></small></div></div><nav class="navtabs" role="tablist">' +
+      NAVS.map(n => '<button class="nav" role="tab" data-act="nav" data-view="' + n[0] + '">' + icon(n[1], 20) + '<span></span></button>').join('') +
+      '</nav><div class="spacer"></div><div id="np-slot"></div><button class="add-btn" data-act="addgame">' + icon('plus', 18) + '<span></span></button>';
   }
-  $('#sidebar').innerHTML = '<div class="brand"><img src="logo.png" alt=""><div><b>JEMPER</b><small>' + esc(S.info.version || '') + '</small></div></div>' +
-    nav('home', 'home', t('home')) + nav('library', 'library', t('library')) + '<div class="spacer"></div>' + np +
-    '<button class="add-btn" data-act="addgame" title="' + t('add_game') + '">' + icon('plus', 18) + '<span>' + t('add_game') + '</span></button>' +
-    nav('settings', 'settings', t('settings'));
-  hydrateArt($('#sidebar'));
+  $('.brand small', sb).textContent = S.info.version || '';
+  $$('.navtabs > .nav', sb).forEach((b, i) => {
+    const n = NAVS[i], label = n[2] ? t(n[2]) : 'Minecraft', on = S.view === n[0] || (S.view === 'game' && S.prev === n[0]);
+    $(':scope > span', b).textContent = label; b.title = label;
+    b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const ab = $('.add-btn', sb); $('span', ab).textContent = t('add_game'); ab.title = t('add_game');
+  const g = S.running.map(gameById).filter(Boolean)[0];
+  const np = g ? '<div class="np"><div class="np-top" data-act="open" data-id="' + esc(g.id) + '">' + artBox('', g, 'icon') +
+    '<div class="np-text"><small><i class="dot"></i>' + t('now_playing') + '</small><b>' + esc(g.name) + '</b></div></div>' +
+    (S.stopping.includes(g.id) ? '' : '<button class="btn-close-game" data-act="stop" data-id="' + esc(g.id) + '">' + icon('stop', 14) + '<span class="np-text">' + t('close_game') + '</span></button>') + '</div>' : '';
+  const slot = $('#np-slot', sb);
+  if (slot.dataset.v !== np) { slot.dataset.v = np; slot.innerHTML = np; hydrateArt(slot); }
 }
 
 function rowHeader(title, count, target) {
@@ -430,6 +439,7 @@ function settingsSection(sec) {
       srow('corner', '#a78bfa', t('corners'), t('corners_d'), seg('radius', [['Sharp', t('sharp')], ['Rounded', t('rounded')], ['Pill', t('pill')]])) +
       srow('scale', '#a78bfa', t('ui_scale'), t('ui_scale_d'), seg('ui_scale', Object.keys(SCALES).map(k => [k, k]))) +
       srow('banner', '#a78bfa', t('show_hero'), t('show_hero_d'), sw('show_hero')) +
+      srow('sidebar', '#a78bfa', t('sidebar_pos'), t('sidebar_pos_d'), seg('sidebar_pos', [['left', t('pos_left')], ['top', t('pos_top')], ['bottom', t('pos_bottom')], ['right', t('pos_right')]])) +
       srow('sidebar', '#a78bfa', t('compact_sidebar'), t('compact_sidebar_d'), sw('compact_sidebar')) +
       srow('sparkle', '#a78bfa', t('animations'), t('animations_d'), sw('animations')) +
       srow('sparkle', '#a78bfa', t('glass'), t('glass_d'), seg('glass', [['liquid', t('glass_liquid')], ['lens', t('glass_lens')], ['blur', t('glass_blur')], ['flat', t('glass_flat')]])) +
@@ -451,10 +461,17 @@ function settingsSection(sec) {
       srow('eye', '#a78bfa', t('wallpaper_dim'), t('wallpaper_dim_d'), '<input type="range" min="0" max="100" value="' + (s.wallpaper_opacity || 0) + '" data-range="wallpaper_opacity" style="width:160px">');
   }
   if (sec === 'behavior') {
-    return srow('window', '#ffa94d', t('minimize_launch'), t('minimize_launch_d'), sw('minimize_on_launch')) +
+    return srow('window', '#ffa94d', t('tray_min'), t('tray_min_d'), sw('tray_on_minimize')) +
+      srow('window', '#ffa94d', t('tray_launch'), t('tray_launch_d'), sw('tray_on_launch')) +
+      srow('window', '#ffa94d', t('restore_game'), t('restore_game_d'), sw('restore_after_game')) +
+      srow('window', '#ffa94d', t('close_tray'), t('close_tray_d'), sw('close_to_tray')) +
+      srow('window', '#ffa94d', t('native_tb'), t('native_tb_d'), sw('native_titlebar')) +
+      (S.info.tray ? '' : '<p class="hint">' + t('no_tray') + '</p>') +
+      srow('window', '#ffa94d', t('minimize_launch'), t('minimize_launch_d'), sw('minimize_on_launch')) +
       srow('stop', '#ff5c5c', t('confirm_close'), t('confirm_close_d'), sw('confirm_close_game')) +
       srow('clock', '#ffa94d', t('default_sort'), t('default_sort_d'), seg('sort', [['name', t('sort_name')], ['recent', t('sort_recent')], ['size', t('sort_size')]]));
   }
+  if (sec === 'minecraft') return MC.settingsHTML();
   if (sec === 'library') {
     const L = S.libs || {libraries: [], steam_path: ''};
     const items = L.libraries.map(l => '<div class="lib-item' + (l.exists ? '' : ' bad') + '">' + icon('drive', 20) + '<div class="p">' + esc(l.path) + '<small>' +
@@ -482,6 +499,14 @@ function settingsSection(sec) {
     srow('github', '#9aa4b5', t('repository'), S.info.repo || '', S.info.repo ? btn(t('open'), 'openurl', 'data-url="https://github.com/' + esc(S.info.repo) + '"', 'sm', 'ext') : '') +
     srow('folder', '#9aa4b5', t('data_folder'), S.info.app_dir || t('data_folder_d'), btn(t('open_folder'), 'openpath', 'data-path="' + esc(S.info.app_dir || '') + '"', 'sm'));
 }
+async function fillSettings() {
+  if (S.section === 'library') { S.libs = await api('libraries'); S.cacheSize = (await api('cache_size')) || 0; }
+  const c = $('.scontent');
+  if (!c) return;
+  c.innerHTML = '<h2>' + t('cat_' + S.section) + '</h2><p>' + t('d_' + S.section) + '</p>' + settingsSection(S.section);
+  c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap');
+  LG.scan();
+}
 async function renderSettings() {
   if (S.section === 'library') { S.libs = await api('libraries'); S.cacheSize = (await api('cache_size')) || 0; }
   const nav = SECTIONS.map(x => '<button class="' + (S.section === x[0] ? 'active' : '') + '" data-act="section" data-sec="' + x[0] + '"><span class="schip" style="--c:' + x[2] + '">' + icon(x[1], 19) + '</span>' + t('cat_' + x[0]) + '</button>').join('');
@@ -501,6 +526,7 @@ function render(quiet) {
   else if (S.view === 'library') renderLibrary();
   else if (S.view === 'game') renderGame();
   else if (S.view === 'settings') renderSettings();
+  else if (S.view === 'mc') MC.render();
 }
 function renderUpdateBar() {
   setTimeout(() => LG.scan(), 30);
@@ -615,7 +641,10 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'clearart': await api('clear_art', S.current, d.kind); artCache.clear(); S.detail = await api('game_detail', S.current); render(); break;
-    case 'section': S.section = d.sec; render(); break;
+    case 'section':
+      S.section = d.sec;
+      if ($('.scontent')) { $$('.snav button').forEach(b => b.classList.toggle('active', b.dataset.sec === d.sec)); await fillSettings(); } else render();
+      break;
     case 'set': await setSetting(d.key, d.val); break;
     case 'toggle': await setSetting(d.key, !S.settings[d.key]); break;
     case 'pickwall': if (await api('pick_wallpaper')) { await loadWallpaper(); } break;
@@ -672,7 +701,8 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 async function poll() {
   const p = await api('poll');
   if (!p) return;
-  for (const x of p.toasts || []) toast(x.text, x.kind);
+  for (const x of p.toasts || []) toast(x.text.startsWith('t:') ? t(x.text.slice(2)) : x.text, x.kind);
+  if (p.mc && typeof MC !== 'undefined') MC.onPoll(p.mc);
   const runChanged = JSON.stringify([p.running, p.launching, p.stopping]) !== JSON.stringify([S.running, S.launching, S.stopping]);
   S.running = p.running; S.launching = p.launching; S.stopping = p.stopping;
   const upd = JSON.stringify(p.update) !== JSON.stringify(S.update);
@@ -706,6 +736,8 @@ async function main() {
   S.sort = S.settings.sort || 'name';
   LANG = LANGS[S.settings.language] ? S.settings.language : 'en';
   await refreshGames();
+  setupTopbar();
+  $('#tb-title').textContent = 'Jemper ' + (S.info.version || '');
   $('#app').hidden = false;
   await loadWallpaper();
   applyTheme();
@@ -715,12 +747,91 @@ async function main() {
   poll();
   setInterval(poll, 1500);
 }
+function ddLabel(sel) { const o = sel.options[sel.selectedIndex]; return o ? o.text : ''; }
+function closeDD() { $$('.dd-menu').forEach(m => m.remove()); $$('.dd-btn.open').forEach(b => b.classList.remove('open')); }
+function enhanceSelects() {
+  $$('select.input:not([data-dd])').forEach(sel => {
+    sel.dataset.dd = '1'; sel.style.display = 'none';
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'input dd-btn';
+    b.innerHTML = '<span>' + esc(ddLabel(sel)) + '</span>' + icon('back', 14).replace('<svg ', '<svg style="transform:rotate(-90deg)" ');
+    sel.after(b);
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      if (b.classList.contains('open')) { closeDD(); return; }
+      closeDD();
+      b.classList.add('open');
+      const m = document.createElement('div');
+      m.className = 'dd-menu';
+      m.innerHTML = Array.from(sel.options).map((o, i) => '<button type="button" class="dd-item' + (i === sel.selectedIndex ? ' on' : '') + '" data-i="' + i + '">' + esc(o.text) + (i === sel.selectedIndex ? icon('check', 14) : '') + '</button>').join('');
+      document.body.appendChild(m);
+      const r = b.getBoundingClientRect();
+      m.style.minWidth = Math.max(r.width, 160) + 'px';
+      const mh = m.offsetHeight, below = innerHeight - r.bottom;
+      m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 10) + 'px';
+      m.style.top = (below > mh + 12 || below > r.top ? r.bottom + 6 : r.top - mh - 6) + 'px';
+      const avail = Math.max(160, Math.max(below, r.top) - 20);
+      if (mh > avail) { m.style.maxHeight = avail + 'px'; m.classList.add('scroll'); }
+      m.addEventListener('click', ev => {
+        const it = ev.target.closest('.dd-item');
+        if (!it) return;
+        sel.selectedIndex = +it.dataset.i;
+        sel.dispatchEvent(new Event('change', {bubbles: true}));
+        b.firstChild.textContent = sel.dataset.change === 'mcfolder' ? sel.options[0].text : ddLabel(sel);
+        closeDD();
+      });
+      LG.now();
+    });
+  });
+}
+document.addEventListener('mousedown', e => { if (!e.target.closest('.dd-menu, .dd-btn')) closeDD(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDD(); });
+window.addEventListener('blur', closeDD);
+(function () {
+  let q = null;
+  const run = () => { q = null; enhanceSelects(); LG.scan(); };
+  const mo = new MutationObserver(() => { if (!q) q = setTimeout(run, 30); });
+  ['#page', '#modal-root'].forEach(sel => { const el = $(sel); if (el) mo.observe(el, {childList: true, subtree: true}); });
+})();
+const WIN_ICONS = {min: '<svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg>', max: '<svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9"/></svg>', close: '<svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg>'};
+function setupTopbar() {
+  if (!S.info.frameless) return;
+  document.body.classList.add('has-tb');
+  $('#topbar').hidden = false; $('#edges').hidden = false;
+  $$('#topbar [data-win]').forEach(b => b.innerHTML = WIN_ICONS[b.dataset.win]);
+  $('#topbar').addEventListener('click', async e => {
+    const b = e.target.closest('[data-win]'); if (!b) return;
+    await api('window_op', b.dataset.win);
+  });
+  $('#topbar .tb-drag').addEventListener('dblclick', () => api('window_op', 'max'));
+  let drag = null, busy = false;
+  $('#edges').addEventListener('pointerdown', async e => {
+    const el = e.target.closest('[data-edge]'); if (!el) return;
+    const r = await api('window_rect'); if (!r) return;
+    drag = {edge: el.dataset.edge, sx: e.screenX, sy: e.screenY, r, k: window.devicePixelRatio || 1};
+    el.setPointerCapture(e.pointerId);
+  });
+  window.addEventListener('pointermove', async e => {
+    if (!drag || busy) return;
+    busy = true;
+    const d = drag, dx = e.screenX - d.sx, dy = e.screenY - d.sy, r = d.r;
+    let x = r.x, y = r.y, w = r.w, h = r.h;
+    if (d.edge.includes('e')) w += dx;
+    if (d.edge.includes('s')) h += dy;
+    if (d.edge.includes('w')) { w -= dx; x += dx; }
+    if (d.edge.includes('n')) { h -= dy; y += dy; }
+    w = Math.max(980, w); h = Math.max(620, h);
+    await api('window_set', x, y, w, h);
+    busy = false;
+  });
+  window.addEventListener('pointerup', () => { drag = null; });
+}
 main();
 
 (function () {
   const PRESS = '.btn, .chip, .add-btn, .nav, .seg button, .snav button';
   let held = null, ox = 0, oy = 0;
-  const lens = () => document.body.classList.contains('fx-lens');
+  const lens = () => false;
   document.addEventListener('pointerdown', e => {
     if (!lens() || e.button) return;
     const b = e.target.closest(PRESS);
