@@ -187,6 +187,9 @@ class Manager:
             iid = f"{base}-{n}"
             n += 1
         inst = dict(INSTANCE_DEFAULTS)
+        for k, v in (settings.get("mc_new_defaults", {}) or {}).items():
+            if k in INSTANCE_DEFAULTS and k not in data:
+                inst[k] = v
         for k in INSTANCE_DEFAULTS:
             if k in data:
                 inst[k] = data[k]
@@ -273,6 +276,76 @@ class Manager:
         self._save_accounts(data)
         return self.accounts_view()
 
+    def add_ely(self, username, password, totp=""):
+        acc = mc_auth.ely_login(username.strip(), password, totp)
+        data = self.accounts()
+        data["list"] = [a for a in data["list"] if a["id"] != acc["id"]] + [acc]
+        data["selected"] = acc["id"]
+        self._save_accounts(data)
+        return self.accounts_view()
+
+    def import_accounts(self, path):
+        found = []
+        cur = os.path.abspath(path)
+        for _ in range(3):
+            for fn in ("tlauncher_profiles.json", "launcher_profiles.json", "launcher_accounts.json"):
+                p = os.path.join(cur, fn)
+                if os.path.isfile(p):
+                    found.append(p)
+            nxt = os.path.dirname(cur)
+            if nxt == cur:
+                break
+            cur = nxt
+        data = self.accounts()
+        have = {a["id"] for a in data["list"]}
+        added, skipped, relogin = [], [], []
+        for p in found:
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    js = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                continue
+            client = js.get("clientToken", "")
+            entries = []
+            db = js.get("authenticationDatabase")
+            if isinstance(db, dict):
+                entries += list(db.items())
+            acc = js.get("accounts")
+            if isinstance(acc, dict):
+                entries += list(acc.items())
+            for key, e in entries:
+                if not isinstance(e, dict):
+                    continue
+                prof = e.get("minecraftProfile") or {}
+                name = prof.get("name") or e.get("displayName") or e.get("username") or ""
+                raw = (prof.get("id") or e.get("uuid") or "").replace("-", "")
+                typ = str(e.get("type") or e.get("accountType") or e.get("userType") or "").lower()
+                token = e.get("accessToken") or ""
+                if not name:
+                    continue
+                if "microsoft" in typ or "xbox" in typ or "msa" in typ:
+                    skipped.append(name)
+                    continue
+                if "ely" in typ and len(raw) == 32 and token:
+                    a = {"type": "ely", "name": name, "uuid": str(uuid.UUID(raw)), "id": "ely:" + raw, "token": token, "client": e.get("clientToken") or client}
+                elif "ely" in typ:
+                    relogin.append(name)
+                    continue
+                elif mc_auth.NAME_RE.match(name):
+                    a = mc_auth.make_offline(name)
+                else:
+                    continue
+                if a["id"] in have:
+                    continue
+                have.add(a["id"])
+                data["list"].append(a)
+                added.append(name)
+        if added:
+            if not data.get("selected"):
+                data["selected"] = data["list"][0]["id"]
+            self._save_accounts(data)
+        return {"added": added, "skipped": skipped, "relogin": relogin, "accounts": self.accounts_view()}
+
     def select_account(self, aid):
         data = self.accounts()
         if any(a["id"] == aid for a in data["list"]):
@@ -339,16 +412,23 @@ class Manager:
         aid = inst.get("account") or data.get("selected")
         for a in data["list"]:
             if a["id"] == aid:
-                if a["type"] == "microsoft":
+                if a["type"] in ("microsoft", "ely"):
                     fresh = mc_auth.ensure_fresh(a, settings.get("mc_client_id", ""))
                     if fresh is not a:
                         data["list"] = [fresh if x["id"] == aid else x for x in data["list"]]
                         self._save_accounts(data)
                     a = fresh
-                return dict(a, user_type="msa" if a["type"] == "microsoft" else "legacy")
+                return dict(a, user_type={"microsoft": "msa", "ely": "mojang"}.get(a["type"], "legacy"))
         raise RuntimeError("no_account")
 
     _det_cache = None
+
+    def warm(self):
+        try:
+            self.detect()
+            self.javas(force=True)
+        except Exception:
+            self._log_exc("warm")
 
     def detect(self):
         r = mc_detect.detect(settings.get("mc_sources", []) or [])
@@ -373,6 +453,42 @@ class Manager:
         settings.set("mc_reuse", [p for p in (settings.get("mc_reuse", []) or []) if p != path])
         return True
 
+    def import_launcher_settings(self, path):
+        r = mc_detect.read_launcher_settings(path)
+        if not r:
+            return {"error": "no_launcher_settings"}
+        defaults = dict(settings.get("mc_new_defaults", {}) or {})
+        applied = []
+        for k in ("width", "height", "fullscreen", "jvm_args", "game_args"):
+            if k in r:
+                defaults[k] = r[k]
+                applied.append(k)
+        settings.set("mc_new_defaults", defaults)
+        if r.get("ram_max"):
+            settings.set("mc_ram_max", r["ram_max"])
+            applied.append("ram_max")
+        if r.get("java") and os.path.isfile(r["java"]):
+            settings.set("mc_default_java", r["java"])
+            applied.append("java")
+        if "hide_on_launch" in r:
+            settings.set("mc_hide_on_launch", r["hide_on_launch"])
+            applied.append("hide_on_launch")
+        try:
+            ia = self.import_accounts(path)
+            if ia["added"]:
+                applied.append("accounts")
+        except Exception:
+            self._log_exc("import accounts")
+        nick = r.get("nickname")
+        if nick and not any(a.get("name") == nick for a in self.accounts()["list"]):
+            try:
+                self.add_offline(nick)
+                applied.append("nickname")
+            except Exception:
+                pass
+        self._java_cache = (0, None)
+        return {"ok": True, "applied": applied, "values": {k: v for k, v in r.items() if k != "file"}}
+
     def set_reuse(self, path, on):
         cur = [p for p in (settings.get("mc_reuse", []) or []) if p != path]
         if on:
@@ -380,11 +496,19 @@ class Manager:
         settings.set("mc_reuse", cur)
         return True
 
-    def javas(self):
+    _java_cache = (0, None)
+
+    def javas(self, force=False):
+        ts, val = self._java_cache
+        if val is not None and not force and time.time() - ts < 120:
+            return val
+        val = self._javas()
+        self._java_cache = (time.time(), val)
+        return val
+
+    def _javas(self):
         dj = settings.get("mc_default_java", "")
         extra = [dj if isinstance(dj, str) else ""]
-        if self._det_cache is None:
-            self.detect()
         extra += [i["java"] for i in self.instances() if i.get("java")]
         for s in (self._det_cache or {}).get("sources", []):
             if s.get("jre"):
@@ -494,6 +618,10 @@ class Manager:
             alt = os.path.join(os.path.dirname(java), "java.exe")
             if os.path.isfile(alt):
                 exe = alt
+        if account["type"] == "ely":
+            task.set(None, "Preparing Ely.by")
+            inj = mc_auth.ensure_injector(os.path.join(self.root(), "authlib-injector.jar"))
+            opts["agent"] = "-javaagent:" + inj + "=" + mc_auth.ELY_INJECTOR
         cmd = mc_core.build_command(store, vid, data, exe, gdir, account, opts, natives)
         env = os.environ.copy()
         for pair in (inst.get("env") or "").split(";"):

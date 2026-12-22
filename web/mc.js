@@ -82,8 +82,10 @@ const MC = (() => {
       body.innerHTML = '<div class="btnrow" style="margin-bottom:10px">' + btn(L('log_copy'), 'noop', 'data-mc="copylog"', 'sm') + btn(L('open'), 'noop', 'data-mc="folder" data-v="logs"', 'sm') + '</div><pre id="mc-log" class="mc-log"></pre>';
       pollLog();
     } else if (tab === 'settings') {
-      if (!M.javas) M.javas = await api('mc_javas') || [];
-      if (M.itab !== tab) return;
+      if (!M.javas && !M.javasLoading) {
+        M.javasLoading = true;
+        api('mc_javas').then(j => { M.javas = Array.isArray(j) ? j : []; M.javasLoading = false; if (S.view === 'mc' && M.itab === 'settings' && !(document.activeElement && document.activeElement.matches('input,textarea'))) fillBody(); });
+      }
       const o = M.ov, ram = M.ram || (M.ram = await api('mc_ram_info'));
       const f = (lbl, ctl) => '<div class="srow"><div class="txt"><b>' + lbl + '</b></div><div class="ctl">' + ctl + '</div></div>';
       const inp = (k, ph, w) => '<input class="input" data-mf="' + k + '" value="' + esc(i[k]) + '" placeholder="' + esc(ph || '') + '" style="width:' + (w || 260) + 'px">';
@@ -93,7 +95,8 @@ const MC = (() => {
         f(L('ram') + ' <small>' + L('ram_rec').replace('{n}', rec) + '</small>', '<input type="range" min="0" max="' + Math.max(2048, Math.floor(ram.total * .75 / 512) * 512) + '" step="512" value="' + (i.ram_max || 0) + '" data-mfr="ram_max" style="width:200px"><b class="rv">' + (i.ram_max ? i.ram_max + ' MB' : L('ram_auto')) + '</b>') +
         f(L('account'), '<select class="input" data-mf="account"><option value="">' + L('account_def') + '</option>' + o.accounts.list.map(a => '<option value="' + esc(a.id) + '"' + (i.account === a.id ? ' selected' : '') + '>' + esc(a.name) + ' (' + a.type + ')</option>').join('') + '</select>') +
         f(L('backup_launch'), '<button class="switch' + (i.backup_on_launch ? ' on' : '') + '" data-mc="flag" data-v="backup_on_launch"></button>');
-      const adv = f(L('java'), '<select class="input" data-mf="java"><option value="">' + L('java_auto') + '</option>' + M.javas.map(j => '<option value="' + esc(j.path) + '"' + (i.java === j.path ? ' selected' : '') + '>Java ' + j.major + ' (' + esc(j.version) + ')</option>').join('') + (i.java && !M.javas.some(j => j.path === i.java) ? '<option value="' + esc(i.java) + '" selected>' + esc(i.java) + '</option>' : '') + '</select>' + btn(L('pick_java'), 'noop', 'data-mc="pickjava"', 'sm')) +
+      const javas = M.javas || [];
+      const adv = f(L('java'), '<select class="input" data-mf="java"><option value="">' + L('java_auto') + '</option>' + javas.map(j => '<option value="' + esc(j.path) + '"' + (i.java === j.path ? ' selected' : '') + '>Java ' + j.major + ' (' + esc(j.version) + ')</option>').join('') + (i.java && !javas.some(j => j.path === i.java) ? '<option value="' + esc(i.java) + '" selected>' + esc(i.java) + '</option>' : '') + '</select>' + btn(L('pick_java'), 'noop', 'data-mc="pickjava"', 'sm')) +
         f(L('preset'), '<select class="input" data-mf="jvm_preset">' + ['default', 'aikar', 'zgc', 'lowend'].map(p => '<option value="' + p + '"' + (i.jvm_preset === p ? ' selected' : '') + '>' + p + '</option>').join('') + '</select>') +
         f(L('jvm'), inp('jvm_args', '', 360)) + f(L('gargs'), inp('game_args', '', 360)) +
         f(L('res'), '<input class="input" type="number" data-mf="width" value="' + (i.width || '') + '" placeholder="W" style="width:90px"> × <input class="input" type="number" data-mf="height" value="' + (i.height || '') + '" placeholder="H" style="width:90px">') +
@@ -184,16 +187,17 @@ const MC = (() => {
     return head(L('offline_note')) + '<div class="panel"><h3>' + icon('user', 17) + L('accounts') + '</h3>' + (a.list.length ? a.list.map(x => '<div class="mc-row"><div class="mc-ico sm" style="background:' + color(x.name) + '">' + esc(x.name[0]) + '</div><div class="tt"><b>' + esc(x.name) + '</b><small>' + x.type + ' · ' + esc(x.uuid) + '</small></div>' +
       (a.selected === x.id ? '<span class="tag">' + L('in_use') + '</span>' : '<button class="btn sm" data-mc="selacc" data-v="' + esc(x.id) + '">' + L('use') + '</button>') + '<button class="btn sm ghost danger" data-mc="rmacc" data-v="' + esc(x.id) + '">' + icon('trash', 15) + '</button></div>').join('') : '<p class="hint">' + L('no_acc') + '</p>') + '</div>' +
       '<div class="panel"><h3>' + icon('plus', 17) + L('add_offline') + '</h3><div class="btnrow"><input class="input" id="mc-nick" placeholder="' + L('nick') + '" maxlength="16">' + btn(L('add_offline'), 'noop', 'data-mc="addoff"', 'primary sm') + '</div></div>' +
+      '<div class="panel"><h3>' + icon('shield', 17) + 'Ely.by</h3><p class="hint">' + L('ely_d') + '</p><div class="btnrow"><input class="input" id="ely-u" placeholder="' + L('ely_user') + '" style="width:200px"><input class="input" id="ely-p" type="password" placeholder="' + L('ely_pass') + '" style="width:200px"><input class="input" id="ely-t" placeholder="' + L('ely_totp') + '" style="width:130px">' + btn(L('ely_login'), 'noop', 'data-mc="elylogin"', 'primary sm') + '</div></div>' +
       '<div class="panel"><h3>' + icon('globe', 17) + 'Microsoft</h3><p class="hint">' + L('client_id_d') + '</p><div class="btnrow"><input class="input" id="mc-cid" placeholder="' + L('client_id') + '" value="' + esc(S.settings.mc_client_id || '') + '" style="width:340px">' + btn(L('ms_login'), 'noop', 'data-mc="mslogin"', 'primary sm') + '</div><div id="mc-ms" class="hint">' + msHTML() + '</div></div>';
   }
   const msHTML = () => !M.ms ? '' : M.ms.error ? esc(M.ms.error) : M.ms.state === 'ok' ? icon('check', 14) : '<b style="font-size:1.4rem;letter-spacing:.2em">' + esc(M.ms.code) + '</b><br>' + L('ms_code').replace('{url}', esc(M.ms.url)) + '<br>' + L('ms_wait');
   async function renderData() {
     if (!M.det) M.det = await api('mc_detect');
-    if (!M.javas) M.javas = await api('mc_javas') || [];
+    if (!M.javas) { const jr = await api('mc_javas'); M.javas = Array.isArray(jr) ? jr : []; }
     const d = M.det || {sources: []};
     return head(L('sources')) + '<div class="btnrow" style="margin:14px 0">' + btn(L('add_src'), 'noop', 'data-mc="addsrc"', 'primary sm', 'plus') + btn(t('rescan'), 'noop', 'data-mc="redetect"', 'sm', 'refresh') + '</div>' +
       (d.sources.length ? d.sources.map(s => '<div class="panel"><h3>' + icon('folder', 17) + esc(s.label) + '</h3><p class="hint" style="user-select:text">' + esc(s.dir) + '</p><p class="hint">' + L('versions_n').replace('{n}', s.versions.length) + ' · ' + L('saves_n').replace('{n}', s.saves) + ' · ' + L('mods_n').replace('{n}', s.mods) + '</p><div class="btnrow">' +
-        btn(L('open'), 'openpath', 'data-path="' + esc(s.dir) + '"', 'sm') + '<span class="row" style="gap:8px">' + '<button class="switch' + (s.reuse ? ' on' : '') + '" data-mc="reuse" data-v="' + esc(s.dir) + '"></button><small>' + L('reuse') + '</small></span>' + btn(L('make_inst'), 'noop', 'data-mc="newhere" data-v="' + esc(s.dir) + '"', 'sm primary') +
+        btn(L('open'), 'openpath', 'data-path="' + esc(s.dir) + '"', 'sm') + '<span class="row" style="gap:8px">' + '<button class="switch' + (s.reuse ? ' on' : '') + '" data-mc="reuse" data-v="' + esc(s.dir) + '"></button><small>' + L('reuse') + '</small></span>' + btn(L('make_inst'), 'noop', 'data-mc="newhere" data-v="' + esc(s.dir) + '"', 'sm primary') + btn(L('import_acc'), 'noop', 'data-mc="impacc" data-v="' + esc(s.dir) + '"', 'sm', 'user') + (s.legacy ? btn(L('import_set'), 'noop', 'data-mc="impset" data-v="' + esc(s.dir) + '"', 'sm', 'download') : '') +
         (s.key === 'manual' ? btn(L('remove'), 'noop', 'data-mc="rmsrc" data-v="' + esc(s.dir) + '"', 'sm danger') : '') + '</div></div>').join('') : '<div class="empty"><p>' + L('none') + '</p></div>') +
       '<div class="panel"><h3>' + icon('cpu', 17) + L('javas') + '</h3>' + (M.javas.length ? M.javas.map(j => '<div class="mc-row"><div class="tt"><b>Java ' + j.major + ' <small>' + esc(j.version) + '</small></b><small style="user-select:text">' + esc(j.path) + '</small></div></div>').join('') : '<p class="hint">' + L('java_auto') + '</p>') + '</div>';
   }
@@ -275,6 +279,11 @@ const MC = (() => {
   }
   function friendly(e) {
     if (e === 'no_account') return L('no_acc');
+    if (e === 'ely_2fa') return L('ely_2fa');
+    if (e === 'ely_relogin') return L('ely_relogin');
+    if (e === 'ely_empty') return L('ely_empty');
+    if (/Invalid credentials|Invalid username or password/i.test(e)) return L('ely_bad');
+    if (e === 'no_launcher_settings') return L('no_launcher_settings');
     if (/urlopen|timed out|Tunnel|getaddrinfo|Name or service|Connection/i.test(e)) return L('e_net');
     if (/sha1 mismatch|sha512 mismatch/.test(e)) return L('e_hash');
     if (/Microsoft Client ID/.test(e)) return L('e_cid');
@@ -348,6 +357,18 @@ const MC = (() => {
       }
       case 'selacc': M.ov.accounts = await api('mc_select_account', v); render(); break;
       case 'rmacc': M.ov.accounts = await api('mc_remove_account', v); render(); break;
+      case 'elylogin': {
+        const r = await api('mc_add_ely', $('#ely-u').value, $('#ely-p').value, $('#ely-t').value);
+        if (r && r.error) toast(friendly(r.error), 'error'); else { M.ov.accounts = r; toast(L('ely_ok'), 'success'); render(); }
+        break;
+      }
+      case 'impacc': {
+        const r = await api('mc_import_accounts', v);
+        if (!r || r.error) { toast(friendly((r && r.error) || '?'), 'error'); break; }
+        M.ov.accounts = r.accounts;
+        toast(L('acc_imported').replace('{n}', r.added.length) + (r.relogin.length ? ' · ' + L('acc_relogin') + ': ' + r.relogin.join(', ') : '') + (r.skipped.length ? ' · ' + L('acc_ms') + ': ' + r.skipped.join(', ') : ''), r.added.length ? 'success' : 'info');
+        break;
+      }
       case 'addoff': { const r = await api('mc_add_offline', $('#mc-nick').value); if (r && r.error) toast(r.error, 'error'); else { M.ov.accounts = r; render(); } break; }
       case 'mslogin': {
         const cid = $('#mc-cid').value.trim();
@@ -359,6 +380,12 @@ const MC = (() => {
       case 'addsrc': { const r = await api('mc_add_source'); if (r && r.ok) { M.det = null; render(); } break; }
       case 'rmsrc': await api('mc_remove_source', v); M.det = null; render(); break;
       case 'reuse': await api('mc_set_reuse', v, !el.classList.contains('on')); M.det = null; render(); break;
+      case 'impset': {
+        const r = await api('mc_import_settings', v);
+        if (!r || r.error) toast(friendly((r && r.error) || '?'), 'error');
+        else { toast(L('import_ok').replace('{n}', r.applied.length), 'success'); S.settings = Object.assign({}, await api('get_settings')); M.ov = null; }
+        break;
+      }
       case 'redetect': M.det = null; M.javas = null; render(); break;
     }
   }, true);

@@ -31,6 +31,10 @@ Build an exe: `pip install kivy_deps.sdl2 kivy_deps.glew`, then `pyinstaller jem
 
 ## 0.6.0-beta
 
+- Ely.by sign-in (authlib-injector is downloaded automatically), account import from Legacy Launcher / official launcher profile files, and glass effects pause automatically while Jemper is minimized, in the tray or behind a running game.
+
+- Completely redesigned interface: a floating glass navigation capsule (left, right, top or bottom), a home screen with a featured game, quick tiles and rails, grouped settings lists and new cards. Backend logic and all settings are unchanged.
+
 - The whole interface is now HTML/CSS/JS (folder `web/`) shown in a native window through pywebview (needs the Microsoft WebView2 runtime, already present on Windows 10/11)
 - The Python side lives in `backend.py` and is exposed to the page as an API; the Kivy splash was replaced by a built-in loading screen
 - Several Steam library folders: add as many as you want in Settings > Library, or find them on every drive automatically

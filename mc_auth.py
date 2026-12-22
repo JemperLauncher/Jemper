@@ -1,7 +1,11 @@
+import os
 import re
 import uuid
 import hashlib
 import time
+
+import json
+import urllib.error
 
 import mc_net
 
@@ -89,6 +93,8 @@ def login_from_ms(ms_token, refresh_token):
 
 
 def ensure_fresh(account, client_id):
+    if account["type"] == "ely":
+        return ely_ensure(account)
     if account["type"] != "microsoft":
         return account
     if account.get("token") and account.get("expires", 0) > time.time():
@@ -99,3 +105,81 @@ def ensure_fresh(account, client_id):
     fresh = login_from_ms(ms, rt)
     fresh["id"] = account["id"]
     return fresh
+
+
+ELY_BASE = "https://authserver.ely.by"
+ELY_INJECTOR = ELY_BASE + "/api/authlib-injector"
+
+
+def _ely_post(path, body):
+    try:
+        with mc_net.request(ELY_BASE + path, body, {"Accept": "application/json"}, "POST") as r:
+            raw = r.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        try:
+            info = json.loads(e.read().decode("utf-8"))
+        except Exception:
+            info = {}
+        msg = info.get("errorMessage") or info.get("error") or f"http_{e.code}"
+        if "two factor" in msg.lower() or "two-factor" in msg.lower():
+            raise RuntimeError("ely_2fa")
+        raise RuntimeError(msg)
+
+
+def ely_login(username, password, totp=""):
+    if not username or not password:
+        raise RuntimeError("ely_empty")
+    client = str(uuid.uuid4())
+    pw = password + ":" + totp.strip() if totp and totp.strip() else password
+    r = _ely_post("/auth/authenticate", {"username": username, "password": pw, "clientToken": client, "requestUser": False})
+    prof = r.get("selectedProfile") or {}
+    if not prof.get("id"):
+        raise RuntimeError("ely_noprofile")
+    raw = prof["id"]
+    return {"type": "ely", "name": prof["name"], "uuid": str(uuid.UUID(raw)), "id": "ely:" + raw,
+            "token": r["accessToken"], "client": r.get("clientToken", client)}
+
+
+def ely_ensure(account):
+    token, client = account.get("token"), account.get("client")
+    if not token or not client:
+        raise RuntimeError("ely_relogin")
+    try:
+        _ely_post("/auth/validate", {"accessToken": token})
+        return account
+    except RuntimeError:
+        pass
+    try:
+        r = _ely_post("/auth/refresh", {"accessToken": token, "clientToken": client})
+    except RuntimeError:
+        raise RuntimeError("ely_relogin")
+    fresh = dict(account)
+    fresh["token"] = r["accessToken"]
+    fresh["client"] = r.get("clientToken", client)
+    return fresh
+
+
+def ensure_injector(dest, progress=None):
+    if os.path.isfile(dest) and os.path.getsize(dest) > 10000:
+        return dest
+    url = ""
+    sha256 = ""
+    try:
+        info = mc_net.get_json("https://authlib-injector.yushi.moe/artifact/latest.json")
+        url = info.get("download_url", "")
+        sha256 = (info.get("checksums") or {}).get("sha256", "")
+    except Exception:
+        info = mc_net.get_json("https://api.github.com/repos/yushijinhun/authlib-injector/releases/latest")
+        for a in info.get("assets", []):
+            if a.get("name", "").endswith(".jar"):
+                url = a["browser_download_url"]
+                break
+    if not url:
+        raise RuntimeError("authlib-injector download failed")
+    mc_net.download(url, dest, progress=progress)
+    if sha256:
+        if mc_net.file_hash(dest, "sha256") != sha256:
+            os.remove(dest)
+            raise RuntimeError("sha256 mismatch")
+    return dest

@@ -126,7 +126,8 @@ function applyTheme() {
   r.setProperty('--bg', th.bg); r.setProperty('--side', th.side); r.setProperty('--panel', th.panel);
   r.setProperty('--light', th.light); r.setProperty('--border', th.border);
   r.setProperty('--tint', [1, 3, 5].map(i => parseInt(th.panel.substr(i, 2), 16)).join(','));
-  const fx = ['liquid', 'lens', 'blur', 'flat'].includes(s.glass) ? s.glass : 'liquid';
+  let fx = ['liquid', 'lens', 'blur', 'flat'].includes(s.glass) ? s.glass : 'liquid';
+  if (S.suspended) fx = 'flat';
   document.body.classList.remove('fx-liquid', 'fx-lens', 'fx-blur', 'fx-flat'); document.body.classList.add('fx-' + fx);
   r.setProperty('--mb-blur', (s.modal_blur == null ? 10 : s.modal_blur) + 'px');
   r.setProperty('--mb-bright', ((s.modal_bright == null ? 75 : s.modal_bright) / 100).toFixed(2));
@@ -175,6 +176,7 @@ async function setSetting(key, val, rerender) {
   await api('set_setting', key, val);
   applyTheme();
   if (key === 'language') { LANG = val; renderSidebar(); }
+  if (['sidebar_pos', 'compact_sidebar', 'ui_scale'].includes(key)) setTimeout(qsRebuild, 350);
   if (key === 'show_studio' || key === 'hide_missing_launchers') await refreshGames();
   if (rerender !== false) render();
 }
@@ -237,9 +239,9 @@ function renderSidebar() {
   const sb = $('#sidebar');
   if (!sb.dataset.built) {
     sb.dataset.built = '1';
-    sb.innerHTML = '<div class="brand"><img src="logo.png" alt=""><div><b>JEMPER</b><small></small></div></div><nav class="navtabs" role="tablist">' +
-      NAVS.map(n => '<button class="nav" role="tab" data-act="nav" data-view="' + n[0] + '">' + icon(n[1], 20) + '<span></span></button>').join('') +
-      '</nav><div class="spacer"></div><div id="np-slot"></div><button class="add-btn" data-act="addgame">' + icon('plus', 18) + '<span></span></button>';
+    sb.innerHTML = '<div class="brand"><img src="logo.png" alt=""><div><b>JEMPER</b><small></small></div></div><div class="spacer"></div><nav class="navtabs" role="tablist">' +
+      NAVS.map(n => '<button class="nav" role="tab" data-act="nav" data-view="' + n[0] + '">' + icon(n[1], 22) + '<span></span></button>').join('') +
+      '</nav><div class="qs">' + qsHTML() + '</div><div class="spacer"></div><div id="np-slot"></div><button class="add-btn" data-act="addgame">' + icon('plus', 24) + '<span></span></button>';
   }
   $('.brand small', sb).textContent = S.info.version || '';
   $$('.navtabs > .nav', sb).forEach((b, i) => {
@@ -247,6 +249,8 @@ function renderSidebar() {
     $(':scope > span', b).textContent = label; b.title = label;
     b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
+  setupQuick();
+  syncQS();
   const ab = $('.add-btn', sb); $('span', ab).textContent = t('add_game'); ab.title = t('add_game');
   const g = S.running.map(gameById).filter(Boolean)[0];
   const np = g ? '<div class="np"><div class="np-top" data-act="open" data-id="' + esc(g.id) + '">' + artBox('', g, 'icon') +
@@ -269,6 +273,9 @@ function featured(list) {
   return list.find(g => g.favorite) || list.find(g => g.installed) || list[0];
 }
 
+function tile(ic, color, num, label, attrs) {
+  return '<button class="tile" ' + attrs + '><span class="tico" style="--c:' + color + '">' + icon(ic, 22) + '</span><span><b>' + esc(num) + '</b><small>' + esc(label) + '</small></span></button>';
+}
 function renderHome() {
   const list = visibleGames();
   const page = $('#page');
@@ -279,13 +286,18 @@ function renderHome() {
     html += '<div class="hero ph" style="' + phStyle(f.name) + '" data-art="' + esc(f.id) + '|hero"><div class="hero-inner"><div class="hero-text">' +
       '<span class="badge">' + (isRunning(f.id) ? t('now_playing') : (f.last_played ? t('continue_playing') : t('your_library'))) + '</span>' +
       '<h1>' + esc(f.name) + '</h1><p>' + esc(f.subtitle) + '</p></div>' +
-      '<div class="hero-actions"><button class="btn" data-act="open" data-id="' + esc(f.id) + '">' + t('details') + '</button>' +
-      '<span class="playwrap" data-playwrap="' + esc(f.id) + '" data-big="1">' + playBtn(f, true) + '</span></div></div></div>';
+      '<div class="hero-actions"><span class="playwrap" data-playwrap="' + esc(f.id) + '" data-big="1">' + playBtn(f, true) + '</span>' +
+      '<button class="btn big" data-act="open" data-id="' + esc(f.id) + '" style="min-width:0">' + t('details') + '</button></div></div></div>';
   }
-  const recent = list.filter(g => g.last_played > 0).sort((a, b) => b.last_played - a.last_played).slice(0, 8);
-  if (recent.length) html += rowHeader(t('recently')) + gridHTML(recent);
   const favs = list.filter(g => g.favorite);
-  if (favs.length) html += rowHeader(t('favorites'), favs.length, 'fav') + gridHTML(sortGames(favs, S.settings.sort).slice(0, 8));
+  html += '<div class="tiles">' +
+    tile('library', '#6aa8ff', list.length, t('your_library'), 'data-act="nav" data-view="library" data-filter="all"') +
+    tile('star', '#ffcf5c', favs.length, t('favorites'), 'data-act="nav" data-view="library" data-filter="fav"') +
+    tile('controller', '#3ddc84', S.running.length, t('now_playing'), S.running.length ? 'data-act="open" data-id="' + esc(S.running[0]) + '"' : 'data-act="nav" data-view="library" data-filter="all"') +
+    tile('cube', '#b388ff', 'Minecraft', t('launchers'), 'data-act="nav" data-view="mc"') + '</div>';
+  const recent = list.filter(g => g.last_played > 0).sort((a, b) => b.last_played - a.last_played).slice(0, 10);
+  if (recent.length) html += rowHeader(t('recently')) + '<div class="rail">' + recent.map(cardHTML).join('') + '</div>';
+  if (favs.length) html += rowHeader(t('favorites'), favs.length, 'fav') + '<div class="rail">' + sortGames(favs, S.settings.sort).slice(0, 10).map(cardHTML).join('') + '</div>';
   html += rowHeader(t('your_library'), list.length, 'all') + gridHTML(sortGames(list, S.settings.sort).slice(0, 12));
   page.innerHTML = html;
   hydrateArt(page);
@@ -417,7 +429,23 @@ const seg = (key, opts) => '<div class="seg">' + opts.map(o => '<button class="'
 const rng = (key, min, max, step, unit, scale) => '<input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + S.settings[key] + '" data-range="' + key + '" data-unit="' + (unit || '') + '" style="width:170px"><b class="rv">' + S.settings[key] + (unit || '') + '</b>';
 const fmtMB = n => (n / 1048576).toFixed(n > 1e8 ? 0 : 1) + ' MB';
 
+function groupRows(html) {
+  const tpl = document.createElement('div');
+  tpl.innerHTML = html;
+  const out = document.createElement('div');
+  let g = null;
+  Array.from(tpl.children).forEach(n => {
+    if (n.classList.contains('srow') || (g && n.classList.contains('hint'))) {
+      if (!g) { g = document.createElement('div'); g.className = 'group'; out.appendChild(g); }
+      g.appendChild(n);
+    } else { g = null; out.appendChild(n); }
+  });
+  return out.innerHTML;
+}
 function settingsSection(sec) {
+  return groupRows(settingsSectionRaw(sec));
+}
+function settingsSectionRaw(sec) {
   const s = S.settings;
   const scan = S.scan.busy ? '<div class="scan-line"><i class="spin"></i>' + esc(S.scan.msg || t('scanning')) + '</div>' : '';
   if (sec === 'general') {
@@ -467,6 +495,7 @@ function settingsSection(sec) {
       srow('window', '#ffa94d', t('close_tray'), t('close_tray_d'), sw('close_to_tray')) +
       srow('window', '#ffa94d', t('native_tb'), t('native_tb_d'), sw('native_titlebar')) +
       (S.info.tray ? '' : '<p class="hint">' + t('no_tray') + '</p>') +
+      srow('bolt', '#ffa94d', t('glass_pause'), t('glass_pause_d'), sw('glass_pause')) +
       srow('window', '#ffa94d', t('minimize_launch'), t('minimize_launch_d'), sw('minimize_on_launch')) +
       srow('stop', '#ff5c5c', t('confirm_close'), t('confirm_close_d'), sw('confirm_close_game')) +
       srow('clock', '#ffa94d', t('default_sort'), t('default_sort_d'), seg('sort', [['name', t('sort_name')], ['recent', t('sort_recent')], ['size', t('sort_size')]]));
@@ -698,13 +727,21 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = $('.modal-back'); if (m) m.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); } });
 document.addEventListener('contextmenu', e => e.preventDefault());
 
+function updateSuspend() {
+  const busy = (S.running && S.running.length) || (S.mcRunning && S.mcRunning.length);
+  const want = S.settings.glass_pause !== false && !!(document.hidden || (busy && !document.hasFocus()));
+  if (want !== !!S.suspended) { S.suspended = want; applyTheme(); }
+}
+document.addEventListener('visibilitychange', updateSuspend);
+window.addEventListener('blur', () => setTimeout(updateSuspend, 50));
+window.addEventListener('focus', () => setTimeout(updateSuspend, 50));
 async function poll() {
   const p = await api('poll');
   if (!p) return;
   for (const x of p.toasts || []) toast(x.text.startsWith('t:') ? t(x.text.slice(2)) : x.text, x.kind);
   if (p.mc && typeof MC !== 'undefined') MC.onPoll(p.mc);
   const runChanged = JSON.stringify([p.running, p.launching, p.stopping]) !== JSON.stringify([S.running, S.launching, S.stopping]);
-  S.running = p.running; S.launching = p.launching; S.stopping = p.stopping;
+  S.mcRunning = (p.mc && p.mc.running) || []; S.running = p.running; S.launching = p.launching; S.stopping = p.stopping; updateSuspend();
   const upd = JSON.stringify(p.update) !== JSON.stringify(S.update);
   S.update = p.update;
   if (upd) renderUpdateBar();
@@ -825,6 +862,87 @@ function setupTopbar() {
     busy = false;
   });
   window.addEventListener('pointerup', () => { drag = null; });
+}
+const QS_ITEMS = [
+  ['cycle', 'glass', 'sparkle', 'glass'], ['cycle', 'sidebar_pos', 'sidebar', 'sidebar_pos'],
+  ['toggle', 'tray_on_minimize', 'window', 'tray_min'], ['toggle', 'tray_on_launch', 'window', 'tray_launch'],
+  ['toggle', 'glass_pause', 'bolt', 'glass_pause'], ['toggle', 'always_on_top', 'pin', 'on_top'],
+  ['toggle', 'compact_sidebar', 'sidebar', 'compact_sidebar'], ['toggle', 'animations', 'sparkle', 'animations'],
+  ['all', '', 'settings', 'all_settings']
+];
+const QS_VALUES = {
+  glass: [['liquid', 'glass_liquid'], ['lens', 'glass_lens'], ['blur', 'glass_blur'], ['flat', 'glass_flat']],
+  sidebar_pos: [['left', 'pos_left'], ['top', 'pos_top'], ['bottom', 'pos_bottom'], ['right', 'pos_right']]
+};
+function qsHTML() {
+  return '<button type="button" aria-label="' + esc(t('quick_settings')) + '"><svg class="ic" width="6" height="22" viewBox="0 0 6 22" fill="currentColor"><circle cx="3" cy="3" r="2.4"/><circle cx="3" cy="11" r="2.4"/><circle cx="3" cy="19" r="2.4"/></svg></button><div class="qs-list">' +
+    QS_ITEMS.map((x, i) => '<button type="button" class="qs-item" data-qs="' + x[0] + '" data-key="' + x[1] + '" data-i="' + i + '">' + icon(x[2], 18) + '<span class="lbl"></span><span class="val"></span><span class="chk">' + icon('check', 15) + '</span></button>').join('') + '</div>';
+}
+function syncQS() {
+  const root = $('.qs');
+  if (!root) return;
+  const btn = $('.qs > button', root); if (btn) btn.setAttribute('aria-label', t('quick_settings'));
+  $$('.qs-item', root).forEach(el => {
+    const x = QS_ITEMS[+el.dataset.i], key = x[1];
+    $('.lbl', el).textContent = t(x[3]);
+    if (x[0] === 'cycle') { const v = QS_VALUES[key].find(o => o[0] === S.settings[key]); $('.val', el).textContent = v ? t(v[1]) : ''; }
+    else if (x[0] === 'toggle') el.classList.toggle('on', !!S.settings[key]);
+  });
+}
+function qsPlace(root) {
+  const list = $('.qs-list', root), r = $('.qs > button, button', root).getBoundingClientRect();
+  const pos = S.settings.sidebar_pos || 'left';
+  list.style.display = 'flex';
+  const w = list.offsetWidth, h = list.offsetHeight;
+  let x, y;
+  if (pos === 'left') { x = r.right + 12; y = r.bottom - h; }
+  else if (pos === 'right') { x = r.left - w - 12; y = r.bottom - h; }
+  else if (pos === 'top') { x = r.right - w; y = r.bottom + 12; }
+  else { x = r.right - w; y = r.top - h - 12; }
+  list.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px';
+  list.style.top = Math.max(10, Math.min(innerHeight - h - 10, y)) + 'px';
+}
+function qsClose(root) {
+  try { const c = window.LiquidGlass && LiquidGlass.get(root); if (c && c.opened) c.close(); } catch (e) {}
+  root.classList.remove('open');
+  const l = $('.qs-list', root);
+  if (l && !root.hasAttribute('data-glass')) { l.style.display = ''; l.style.left = ''; l.style.top = ''; }
+}
+function qsRebuild() {
+  const root = $('.qs');
+  if (!root || !root.hasAttribute('data-glass')) return;
+  qsClose(root);
+  root.removeAttribute('data-glass');
+  setTimeout(() => LG.now(), 120);
+}
+function setupQuick() {
+  const root = $('.qs');
+  if (!root || root.dataset.ready) return;
+  root.dataset.ready = '1';
+  const closeFallback = () => { root.classList.remove('open'); const l = $('.qs-list', root); if (l && !root.hasAttribute('data-glass')) { l.style.display = ''; l.style.left = ''; l.style.top = ''; } };
+  root.addEventListener('click', e => {
+    if (root.hasAttribute('data-glass')) return;
+    const b = e.target.closest('.qs > button');
+    if (b) { e.stopPropagation(); if (root.classList.contains('open')) closeFallback(); else { root.classList.add('open'); qsPlace(root); LG.now(); } }
+  });
+  document.addEventListener('mousedown', e => { if (!root.hasAttribute('data-glass') && !e.target.closest('.qs')) closeFallback(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFallback(); });
+  $$('.qs-item', root).forEach(el => el.addEventListener('click', async e => {
+    const x = QS_ITEMS[+el.dataset.i];
+    if (x[0] === 'all') { closeFallback(); S.view = 'settings'; render(); return; }
+    e.preventDefault();
+    const key = x[1];
+    if (key === 'glass') { qsClose(root); await sleep(450); }
+    let val;
+    if (x[0] === 'toggle') val = !S.settings[key];
+    else { const opts = QS_VALUES[key], i = opts.findIndex(o => o[0] === S.settings[key]); val = opts[(i + 1) % opts.length][0]; }
+    await setSetting(key, val, false);
+    if (key === 'sidebar_pos' || key === 'compact_sidebar') { renderSidebar(); qsClose(root); }
+    syncQS();
+    if (S.view === 'settings') fillSettings();
+    if (!root.hasAttribute('data-glass') && root.classList.contains('open')) qsPlace(root);
+  }));
+  syncQS();
 }
 main();
 

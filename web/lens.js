@@ -1,8 +1,9 @@
 const LG = (() => {
   const RULES = [
     ['.navtabs', 'tabs'],
+    ['.qs', 'menu'],
     ['.btn:not(.primary):not(.stopbtn):not(.danger):not(.ghost):not(.launching), .chip', 'button'],
-    ['#update-bar, .hero-inner, .game-head, .modal, .card .meta, .np, .srow, .panel, .toast, .mc-card, .mc-row, .dd-menu, .dd-btn, .seg', 'panel']
+    ['#update-bar, .hero-inner, .game-head, .modal, .card .meta, .np, .brand, .group, .tile, .snav, .panel, .toast, .mc-card, .mc-row, .dd-menu, .dd-btn, .seg', 'panel']
   ];
   const P = {bezel: 26, depth: 1.5, rainbow: 2, blur: 2.5, saturate: 155, bright: 106, light: 325, shine: 90};
   let enabled = false, started = false, timer = null;

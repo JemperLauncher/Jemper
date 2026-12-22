@@ -37,7 +37,7 @@ PUBLIC_KEYS = {
     "confirm_close_game": False, "hide_missing_launchers": False, "sort": "name",
     "tray_on_minimize": False, "tray_on_launch": False, "restore_after_game": True, "close_to_tray": False,
     "native_titlebar": False, "mc_client_id": "", "mc_default_java": "", "mc_ram_max": 0, "mc_keep_backups": 5,
-    "mc_backup_on_launch": False, "mc_root": "", "mc_hide_on_launch": True, "mc_snapshots": False, "sidebar_pos": "left",
+    "mc_backup_on_launch": False, "mc_root": "", "mc_hide_on_launch": True, "mc_snapshots": False, "glass_pause": True, "sidebar_pos": "left",
 }
 
 IMG_FILTER = ("Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)", "All files (*.*)")
@@ -83,6 +83,7 @@ class Backend:
         self.hid_for_game = False
         self.tray = tray.Tray(self.show_window, self.quit)
         self.mc = mc_manager.Manager(self._mc_launched, self._mc_exited, self.toast)
+        threading.Thread(target=self.mc.warm, daemon=True).start()
 
     def attach(self, window):
         self.window = window
@@ -907,6 +908,10 @@ class Backend:
     def mc_remove_source(self, path):
         return self.mc.remove_source(path)
 
+    @_safe
+    def mc_import_settings(self, path):
+        return self.mc.import_launcher_settings(path)
+
     def mc_set_reuse(self, path, on):
         return self.mc.set_reuse(path, bool(on))
 
@@ -1072,6 +1077,12 @@ class Backend:
 
     def mc_add_offline(self, name):
         return self.mc.add_offline(name)
+
+    def mc_add_ely(self, username, password, totp=""):
+        return self.mc.add_ely(username, password, totp)
+
+    def mc_import_accounts(self, path):
+        return self.mc.import_accounts(path)
 
     def mc_select_account(self, aid):
         return self.mc.select_account(aid)

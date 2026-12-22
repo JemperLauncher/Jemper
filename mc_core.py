@@ -181,13 +181,16 @@ def library_entries(data, features=None):
                 base += "/"
             art = {"path": path, "url": base + path, "sha1": None, "size": None}
         if art:
-            out.append({"name": name, "path": art["path"], "url": art.get("url") or (LIB_URL + "/" + art["path"]),
+            apath = art.get("path") or maven_path(name)
+            art = dict(art, path=apath)
+            out.append({"name": name, "path": apath, "url": art.get("url") or (LIB_URL + "/" + apath),
                         "sha1": art.get("sha1"), "size": art.get("size"), "native": False,
                         "extract": lib.get("extract")})
         if classifier:
             c = downloads.get("classifiers", {}).get(classifier)
             if c:
-                out.append({"name": name + ":" + classifier, "path": c["path"], "url": c["url"], "sha1": c.get("sha1"),
+                cpath = c.get("path") or maven_path(name + ":" + classifier)
+                out.append({"name": name + ":" + classifier, "path": cpath, "url": c.get("url") or (LIB_URL + "/" + cpath), "sha1": c.get("sha1"),
                             "size": c.get("size"), "native": True, "extract": lib.get("extract")})
         elif ":natives-" in name and art:
             m = re.search(r":natives-([a-z0-9\-]+)$", name)
@@ -405,6 +408,8 @@ def build_command(store, vid, data, java, game_dir, account, opts, natives_dir):
         jvm += ["-cp", values["classpath"]]
     if not any(a.startswith("-Djava.library.path") for a in jvm):
         jvm.append("-Djava.library.path=" + natives_dir)
+    if opts.get("agent"):
+        jvm.insert(0, opts["agent"])
     if opts.get("fullscreen"):
         game.append("--fullscreen")
     if opts.get("server"):

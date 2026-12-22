@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import sys
 import platform
@@ -48,7 +49,8 @@ def _count(p, sub):
 def describe(path, key="manual", label=None):
     return {"key": key, "label": label or os.path.basename(path.rstrip("\\/")) or path, "dir": path,
             "versions": _versions(path), "saves": _count(path, "saves"), "mods": _count(path, "mods"),
-            "has_profiles": os.path.isfile(os.path.join(path, "launcher_profiles.json"))}
+            "has_profiles": os.path.isfile(os.path.join(path, "launcher_profiles.json")),
+            "legacy": bool(find_props(path))}
 
 
 def launcher_executables():
@@ -77,6 +79,10 @@ def launcher_executables():
     return found
 
 
+def _unescape(v):
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), v)
+
+
 def _parse_props(path):
     out = {}
     try:
@@ -85,7 +91,7 @@ def _parse_props(path):
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
                     k, v = line.split("=", 1)
-                    out[k.strip()] = v.strip()
+                    out[k.strip()] = _unescape(v.strip())
     except OSError:
         pass
     return out
@@ -256,3 +262,78 @@ def detect(manual=()):
             else:
                 out.append(describe(p, "manual"))
     return {"sources": out, "executables": execs}
+
+
+def find_props(path):
+    cur = os.path.abspath(path)
+    for _ in range(3):
+        p = os.path.join(cur, "tl.properties")
+        if os.path.isfile(p):
+            return p
+        nxt = os.path.dirname(cur)
+        if nxt == cur:
+            break
+        cur = nxt
+    return ""
+
+
+def _pick(props, *names):
+    low = {k.lower(): v for k, v in props.items()}
+    for n in names:
+        if n in low and low[n] != "":
+            return low[n]
+    for n in names:
+        for k, v in low.items():
+            if k.endswith("." + n) and v != "":
+                return v
+    return ""
+
+
+def _flag(v):
+    return str(v).strip().lower() in ("true", "1", "yes", "on")
+
+
+def read_launcher_settings(path):
+    pp = find_props(path)
+    if not pp:
+        return None
+    props = _parse_props(pp)
+    out = {"file": pp}
+    size = _pick(props, "minecraft.size", "size")
+    m = re.findall(r"\d+", size)
+    if len(m) >= 2:
+        out["width"], out["height"] = int(m[0]), int(m[1])
+    fs = _pick(props, "minecraft.fullscreen", "fullscreen")
+    if fs:
+        out["fullscreen"] = _flag(fs)
+    mem = _pick(props, "minecraft.xmx", "minecraft.memory", "memory", "ram")
+    if mem.isdigit() and int(mem) > 0:
+        out["ram_max"] = int(mem)
+    jt = _pick(props, "minecraft.jre.type").lower()
+    jd = "" if jt in ("recommended", "default") else _pick(props, "minecraft.jre.dir", "minecraft.javadir", "javadir")
+    if jd:
+        jd = jd.replace("\\\\", "\\")
+        if os.path.isdir(jd):
+            for sub in ("bin", ""):
+                for exe in ("javaw.exe", "java.exe", "java"):
+                    c = os.path.join(jd, sub, exe) if sub else os.path.join(jd, exe)
+                    if os.path.isfile(c):
+                        jd = c
+                        break
+                else:
+                    continue
+                break
+        out["java"] = jd
+    ja = _pick(props, "minecraft.javaargs", "javaargs", "minecraft.jvm.args")
+    if ja:
+        out["jvm_args"] = ja
+    ga = _pick(props, "minecraft.args", "args", "minecraft.gameargs")
+    if ga:
+        out["game_args"] = ga
+    nick = _pick(props, "login.account")
+    if nick and _pick(props, "login.account.type").lower() != "microsoft":
+        out["nickname"] = nick
+    ol = _pick(props, "minecraft.onlaunch", "onlaunch", "minecraft.action")
+    if ol:
+        out["hide_on_launch"] = ol.strip().lower() in ("hide", "exit", "close")
+    return out
