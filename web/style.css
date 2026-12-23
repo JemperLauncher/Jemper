@@ -400,3 +400,28 @@ body.fx-flat .qs:not([data-glass]) .qs-list, body.fx-flat .qs > button { backgro
 
 #sidebar .qs { width:56px; height:56px; line-height:0; }
 #sidebar .qs > button { width:56px; height:56px; }
+
+.qs[data-glass] > button { background:none !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; border:0 !important; box-shadow:none !important; }
+
+#ny { position:fixed; inset:0; z-index:44; pointer-events:none; overflow:hidden; }
+#ny[hidden] { display:none; }
+#snow { position:absolute; inset:0; width:100%; height:100%; }
+#garland { position:absolute; left:0; right:0; top:var(--tbh); height:44px; }
+#garland svg { position:absolute; left:0; top:0; }
+#garland i { position:absolute; width:9px; height:13px; margin-left:-4px; border-radius:50% 50% 55% 55%; background:var(--c); box-shadow:0 0 12px 3px var(--c); animation:twinkle 1.8s ease-in-out infinite; }
+@keyframes twinkle { 50% { opacity:.35; box-shadow:0 0 4px 0 var(--c); } }
+#tree { position:absolute; right:26px; bottom:22px; filter:drop-shadow(0 10px 22px rgba(0,0,0,.45)); opacity:.96; }
+#ny.ny-pos-right #tree { right:112px; }
+#ny.ny-pos-bottom #tree { bottom:100px; }
+#tree .bulb { animation:twinkle 1.6s ease-in-out infinite; }
+body.no-anim #garland i, body.no-anim #tree .bulb { animation:none; }
+body.ny .brand::after { content:""; position:absolute; top:-15px; right:-9px; width:38px; height:34px; transform:rotate(18deg); background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 36'%3E%3Cpath d='M4 28 C8 8 22 2 32 8 C26 10 24 18 28 28 Z' fill='%23e8334a'/%3E%3Crect x='2' y='25' width='30' height='9' rx='4.5' fill='%23fff'/%3E%3Ccircle cx='33' cy='8' r='4.5' fill='%23fff'/%3E%3C/svg%3E") center/contain no-repeat; pointer-events:none; }
+body.ny .brand { overflow:visible; }
+
+.cmdk { width:min(560px, 92vw); padding:16px; align-self:flex-start; margin-top:14vh; }
+.cmdk .searchbox .input { width:100%; }
+.cmd-list { margin-top:10px; display:flex; flex-direction:column; gap:2px; }
+.cmd-item { display:flex; align-items:center; gap:12px; padding:11px 14px; border-radius:18px; text-align:left; font-weight:600; color:var(--text); }
+.cmd-item span { flex:1; }
+.cmd-item small { color:var(--muted); font-weight:500; }
+.cmd-item.on, .cmd-item:hover { background:rgba(255,255,255,.13); }

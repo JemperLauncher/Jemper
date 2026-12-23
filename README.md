@@ -29,7 +29,14 @@ Build an exe: `pip install kivy_deps.sdl2 kivy_deps.glew`, then `pyinstaller jem
 4. Users on an older version see the banner; "Download" opens the attached file (or the release page).
 
 
+## Releasing without a PC
+
+The workflow in `.github/workflows/build.yml` builds the single-file exe and the installer on GitHub's Windows runners and attaches them to the release. From a phone: open the repository in the GitHub app or in a browser, choose Releases, Draft a new release, type a tag such as `v1.0.0`, write the notes and publish. After a few minutes `Jemper-1.0.0.exe` and `Jemper-Setup-1.0.0.exe` appear in the release assets. The version inside the app is taken from the tag. To rebuild an existing release, run the workflow manually from the Actions tab and enter its tag.
+
 ## 0.6.0-beta
+
+- New Year mode (Settings, Appearance): falling snow, a garland, a tree and a Santa hat on the logo, automatic from December 15 to January 10.
+- Ctrl+K command palette for games, pages and actions.
 
 - Ely.by sign-in (authlib-injector is downloaded automatically), account import from Legacy Launcher / official launcher profile files, and glass effects pause automatically while Jemper is minimized, in the tray or behind a running game.
 

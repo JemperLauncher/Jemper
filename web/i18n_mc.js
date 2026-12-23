@@ -24,6 +24,8 @@ Object.assign(STR.en, {
   mc_import_acc: 'Import accounts', mc_acc_imported: 'Imported {n} accounts', mc_acc_relogin: 'sign in to Ely.by manually', mc_acc_ms: 'sign in with Microsoft manually',
   glass_pause: 'Pause glass in background', glass_pause_d: 'Switch to flat while Jemper is minimized, in the tray, or behind a running game, so it never slows the game down',
   quick_settings: 'Quick settings', all_settings: 'All settings',
+  newyear: 'New Year mode', newyear_d: 'Snow, a garland, a tree and a Santa hat on the logo. Auto turns it on from December 15 to January 10', ny_auto: 'Auto', ny_on: 'On', ny_off: 'Off', ny_days: 'days until New Year', ny_happy: 'Happy New Year!',
+  cmd_ph: 'Search games and actions... (Ctrl+K)', no_results: 'Nothing found',
   mc_remove: 'Remove', mc_use: 'Use', mc_in_use: 'Selected', mc_sources: 'Detected launchers', mc_add_src: 'Add folder', mc_reuse: 'Reuse its versions and libraries', mc_make_inst: 'Create instance here',
   mc_versions_n: '{n} versions', mc_saves_n: '{n} worlds', mc_mods_n: '{n} mods', mc_javas: 'Java installations', mc_default_java: 'Default Java', mc_keep: 'Backups to keep per world',
   mc_def_ram: 'Default memory (MB, 0 = auto)', mc_root: 'Launcher data folder', mc_crash: 'Crash analysis', mc_exit_code: 'Exited with code {code}',

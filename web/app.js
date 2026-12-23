@@ -121,6 +121,7 @@ function artBox(cls, g, kind) {
 }
 
 function applyTheme() {
+  queueMicrotask(nySync);
   const s = S.settings, r = document.documentElement.style;
   const th = THEMES[s.theme] || THEMES.Midnight;
   r.setProperty('--bg', th.bg); r.setProperty('--side', th.side); r.setProperty('--panel', th.panel);
@@ -294,7 +295,8 @@ function renderHome() {
     tile('library', '#6aa8ff', list.length, t('your_library'), 'data-act="nav" data-view="library" data-filter="all"') +
     tile('star', '#ffcf5c', favs.length, t('favorites'), 'data-act="nav" data-view="library" data-filter="fav"') +
     tile('controller', '#3ddc84', S.running.length, t('now_playing'), S.running.length ? 'data-act="open" data-id="' + esc(S.running[0]) + '"' : 'data-act="nav" data-view="library" data-filter="all"') +
-    tile('cube', '#b388ff', 'Minecraft', t('launchers'), 'data-act="nav" data-view="mc"') + '</div>';
+    tile('cube', '#b388ff', 'Minecraft', t('launchers'), 'data-act="nav" data-view="mc"') +
+    (nyActive() ? tile('sparkle', '#ff5c5c', nyDays() > 0 ? nyDays() : '2027', nyDays() > 0 ? t('ny_days') : t('ny_happy'), 'data-act="nav" data-view="home"') : '') + '</div>';
   const recent = list.filter(g => g.last_played > 0).sort((a, b) => b.last_played - a.last_played).slice(0, 10);
   if (recent.length) html += rowHeader(t('recently')) + '<div class="rail">' + recent.map(cardHTML).join('') + '</div>';
   if (favs.length) html += rowHeader(t('favorites'), favs.length, 'fav') + '<div class="rail">' + sortGames(favs, S.settings.sort).slice(0, 10).map(cardHTML).join('') + '</div>';
@@ -466,6 +468,7 @@ function settingsSectionRaw(sec) {
       srow('cards', '#a78bfa', t('card_size'), t('card_size_d'), seg('card_size', [['Small', t('small')], ['Medium', t('medium')], ['Large', t('large')]])) +
       srow('corner', '#a78bfa', t('corners'), t('corners_d'), seg('radius', [['Sharp', t('sharp')], ['Rounded', t('rounded')], ['Pill', t('pill')]])) +
       srow('scale', '#a78bfa', t('ui_scale'), t('ui_scale_d'), seg('ui_scale', Object.keys(SCALES).map(k => [k, k]))) +
+      srow('sparkle', '#ff5c5c', t('newyear'), t('newyear_d'), seg('newyear', [['auto', t('ny_auto')], ['on', t('ny_on')], ['off', t('ny_off')]])) +
       srow('banner', '#a78bfa', t('show_hero'), t('show_hero_d'), sw('show_hero')) +
       srow('sidebar', '#a78bfa', t('sidebar_pos'), t('sidebar_pos_d'), seg('sidebar_pos', [['left', t('pos_left')], ['top', t('pos_top')], ['bottom', t('pos_bottom')], ['right', t('pos_right')]])) +
       srow('sidebar', '#a78bfa', t('compact_sidebar'), t('compact_sidebar_d'), sw('compact_sidebar')) +
@@ -727,10 +730,81 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = $('.modal-back'); if (m) m.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); } });
 document.addEventListener('contextmenu', e => e.preventDefault());
 
+function nyActive() {
+  const m = S.settings.newyear || 'auto';
+  if (m === 'on') return true;
+  if (m === 'off') return false;
+  const d = new Date(), mo = d.getMonth(), day = d.getDate();
+  return (mo === 11 && day >= 15) || (mo === 0 && day <= 10);
+}
+function nyDays() {
+  const now = new Date();
+  if (now.getMonth() === 0 && S.settings.newyear !== 'on') return 0;
+  const y = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
+  return Math.max(0, Math.ceil((new Date(y, 0, 1) - now) / 864e5));
+}
+const NY = { el: null, cv: null, ctx: null, flakes: [], raf: 0, last: 0, w: 0, h: 0 };
+const TREE_SVG = '<svg viewBox="0 0 120 170" width="120" height="170"><defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fcf7a"/><stop offset="1" stop-color="#127a46"/></linearGradient></defs><rect x="52" y="146" width="16" height="20" rx="3" fill="#8a5a33"/><path d="M60 52 L100 100 H20 Z" fill="url(#tg)"/><path d="M60 28 L96 74 H24 Z" fill="url(#tg)"/><path d="M60 82 L108 144 H12 Z" fill="url(#tg)"/><path d="M60 6 l5 12 13 1-10 9 3 13-11-7-11 7 3-13-10-9 13-1z" fill="#ffd84d"/>' +
+  [[60, 40, '#ff5c5c'], [44, 62, '#5cc8ff'], [76, 66, '#ffd84d'], [34, 100, '#ff5c9d'], [62, 96, '#ffd84d'], [88, 104, '#5cc8ff'], [26, 132, '#ffd84d'], [56, 126, '#ff5c5c'], [90, 132, '#c58bff']].map((o, i) => '<circle class="bulb" style="animation-delay:' + (i * .35) + 's" cx="' + o[0] + '" cy="' + o[1] + '" r="4.5" fill="' + o[2] + '"/>').join('') + '</svg>';
+function nyBuild() {
+  if (NY.el) return;
+  const el = document.createElement('div');
+  el.id = 'ny';
+  el.innerHTML = '<canvas id="snow"></canvas><div id="garland"></div><div id="tree">' + TREE_SVG + '</div>';
+  document.body.appendChild(el);
+  NY.el = el; NY.cv = $('#snow', el); NY.ctx = NY.cv.getContext('2d');
+  addEventListener('resize', nyResize);
+}
+function nyResize() {
+  if (!NY.el) return;
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  NY.w = innerWidth; NY.h = innerHeight;
+  NY.cv.width = NY.w * dpr; NY.cv.height = NY.h * dpr;
+  NY.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const n = Math.round(Math.min(160, Math.max(70, NY.w * NY.h / 9000)));
+  while (NY.flakes.length < n) NY.flakes.push(nyFlake(true));
+  NY.flakes.length = n;
+  const g = $('#garland', NY.el);
+  const count = Math.ceil(NY.w / 44), cols = ['#ff5c5c', '#ffd84d', '#5cc8ff', '#3ddc84', '#ff5c9d', '#c58bff'];
+  let pts = [], bulbs = '';
+  for (let i = 0; i <= count; i++) {
+    const x = i * 44 + 10, ph = (x % 220) / 220, y = 8 + 20 * Math.sin(Math.PI * ph);
+    pts.push(x + ',' + y.toFixed(1));
+    if (i % 1 === 0) bulbs += '<i style="left:' + x + 'px;top:' + (y + 2).toFixed(1) + 'px;--c:' + cols[i % cols.length] + ';animation-delay:' + ((i % 6) * .3) + 's"></i>';
+  }
+  g.innerHTML = '<svg width="' + NY.w + '" height="44"><polyline points="' + pts.join(' ') + '" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.5"/></svg>' + bulbs;
+}
+function nyFlake(init) {
+  const r = Math.random();
+  return { x: Math.random() * (NY.w || innerWidth), y: init ? Math.random() * (NY.h || innerHeight) : -10, r: 1 + r * r * 3.6, v: 28 + r * 60, s: Math.random() * 6.28, a: .45 + r * .5 };
+}
+function nyFrame(ts) {
+  if (!NY.raf) return;
+  const dt = Math.min(.05, (ts - NY.last) / 1000 || .016); NY.last = ts;
+  const c = NY.ctx; c.clearRect(0, 0, NY.w, NY.h); c.fillStyle = '#fff';
+  const wind = Math.sin(ts / 4000) * 18;
+  for (const f of NY.flakes) {
+    f.y += f.v * dt; f.s += dt * 1.4; f.x += (Math.sin(f.s) * 14 + wind) * dt;
+    if (f.y > NY.h + 8 || f.x < -20 || f.x > NY.w + 20) Object.assign(f, nyFlake(false), { x: Math.random() * NY.w });
+    c.globalAlpha = f.a; c.beginPath(); c.arc(f.x, f.y, f.r, 0, 6.2832); c.fill();
+  }
+  c.globalAlpha = 1;
+  NY.raf = requestAnimationFrame(nyFrame);
+}
+function nySync() {
+  const on = nyActive();
+  document.body.classList.toggle('ny', on);
+  if (on) { nyBuild(); NY.el.hidden = false; nyResize(); NY.el.className = 'ny-pos-' + (S.settings.sidebar_pos || 'left'); }
+  else if (NY.el) NY.el.hidden = true;
+  const run = on && !S.suspended && !document.hidden && !document.body.classList.contains('no-anim');
+  if (run && !NY.raf) { NY.last = performance.now(); NY.raf = requestAnimationFrame(nyFrame); }
+  else if (!run && NY.raf) { cancelAnimationFrame(NY.raf); NY.raf = 0; if (NY.ctx) NY.ctx.clearRect(0, 0, NY.w, NY.h); }
+}
 function updateSuspend() {
   const busy = (S.running && S.running.length) || (S.mcRunning && S.mcRunning.length);
   const want = S.settings.glass_pause !== false && !!(document.hidden || (busy && !document.hasFocus()));
   if (want !== !!S.suspended) { S.suspended = want; applyTheme(); }
+  nySync();
 }
 document.addEventListener('visibilitychange', updateSuspend);
 window.addEventListener('blur', () => setTimeout(updateSuspend, 50));
@@ -944,6 +1018,40 @@ function setupQuick() {
   }));
   syncQS();
 }
+function cmdItems(q) {
+  const ql = q.trim().toLowerCase();
+  const views = NAVS.map(n => ({ k: 'view:' + n[0], label: n[2] ? t(n[2]) : 'Minecraft', ic: n[1], run: () => { S.view = n[0]; render(); } }));
+  const acts = [{ k: 'add', label: t('add_game'), ic: 'plus', run: () => { const b = $('.add-btn'); if (b) b.click(); } }];
+  const games = (S.games || []).map(g => ({ k: 'game:' + g.id, label: g.name, sub: g.subtitle, ic: 'controller', run: () => openGame(g.id) }));
+  const all = [...games, ...views, ...acts];
+  return (ql ? all.filter(x => x.label.toLowerCase().includes(ql) || (x.sub || '').toLowerCase().includes(ql)) : all).slice(0, 9);
+}
+function closeCmd() { const c = $('#cmdk'); if (c) c.remove(); }
+function openCmd() {
+  if ($('#cmdk')) { closeCmd(); return; }
+  const w = document.createElement('div');
+  w.id = 'cmdk'; w.className = 'modal-back';
+  w.innerHTML = '<div class="modal cmdk"><div class="searchbox">' + icon('search', 18) + '<input class="input" id="cmd-in" placeholder="' + esc(t('cmd_ph')) + '" autocomplete="off"></div><div class="cmd-list"></div></div>';
+  $('#modal-root').appendChild(w);
+  let sel = 0, items = [];
+  const list = $('.cmd-list', w), inp = $('#cmd-in', w);
+  const draw = () => {
+    items = cmdItems(inp.value); sel = Math.min(sel, Math.max(0, items.length - 1));
+    list.innerHTML = items.map((x, i) => '<button class="cmd-item' + (i === sel ? ' on' : '') + '" data-i="' + i + '">' + icon(x.ic, 18) + '<span>' + esc(x.label) + '</span><small>' + esc(x.sub || '') + '</small></button>').join('') || '<div class="hint" style="padding:14px">' + t('no_results') + '</div>';
+  };
+  const go = i => { const x = items[i]; if (!x) return; closeCmd(); x.run(); };
+  inp.addEventListener('input', () => { sel = 0; draw(); });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
+    else if (e.key === 'Enter') go(sel);
+    else if (e.key === 'Escape') closeCmd();
+  });
+  list.addEventListener('click', e => { const b = e.target.closest('.cmd-item'); if (b) go(+b.dataset.i); });
+  w.addEventListener('mousedown', e => { if (e.target === w) closeCmd(); });
+  draw(); inp.focus();
+}
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); } });
 main();
 
 (function () {

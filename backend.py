@@ -37,7 +37,7 @@ PUBLIC_KEYS = {
     "confirm_close_game": False, "hide_missing_launchers": False, "sort": "name",
     "tray_on_minimize": False, "tray_on_launch": False, "restore_after_game": True, "close_to_tray": False,
     "native_titlebar": False, "mc_client_id": "", "mc_default_java": "", "mc_ram_max": 0, "mc_keep_backups": 5,
-    "mc_backup_on_launch": False, "mc_root": "", "mc_hide_on_launch": True, "mc_snapshots": False, "glass_pause": True, "sidebar_pos": "left",
+    "mc_backup_on_launch": False, "mc_root": "", "mc_hide_on_launch": True, "mc_snapshots": False, "glass_pause": True, "newyear": "auto", "sidebar_pos": "left",
 }
 
 IMG_FILTER = ("Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)", "All files (*.*)")
